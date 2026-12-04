@@ -866,6 +866,22 @@ header .gear-btn { margin-left: 4px; }
 }
 .coach-min:active { transform: scale(0.94); }
 .coach-min.glow { color: var(--amber); border-color: var(--amber); animation: coach-glow 1.6s ease-in-out infinite; }
+/* "Step done" (tutorial-ui.js): a green check at the top of the screen when a step is
+   finished mid-stroke, while the card is faded under the finger */
+.step-done {
+  position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 61;
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px;
+  border-radius: 999px; background: #2f6b3a; color: #f1f7ee; border: 1px solid #6fbf73;
+  font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
+.step-done[hidden] { display: none; }
+.step-done.pop { animation: step-done-pop 0.35s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes step-done-pop { from { opacity: 0; transform: translateX(-50%) scale(0.6); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .step-done.pop { animation: step-done-fade 0.2s ease-out; }
+  @keyframes step-done-fade { from { opacity: 0; } to { opacity: 1; } }
+}
 /* the tucked-away card: a glowing button by DONE, or floating on the other screens */
 .coach-pill {
   border-color: var(--amber) !important; color: var(--amber);
@@ -4170,6 +4186,14 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       bell(noteHz(C.LEVEL_BASE_HZ, semis), C.LEVEL_GAIN * (i === n - 1 ? 1.1 : 0.85), i === n - 1 ? C.LEVEL_DECAY : C.LEVEL_DECAY * 0.6, i * C.LEVEL_GAP);
     });
     audio.burst("highpass", 6500, 0.5, 0.35, 0.025, (n - 1) * C.LEVEL_GAP);   // a little shimmer on the top note
+  };
+  /* A tutorial step finished mid-stroke (tutorial-ui.js): two quick, warm plucks, a fourth
+     apart. Softer and shorter than levelUp, so progress never sounds like a reward. */
+  audio.STEP_DONE = { HZ: [523.25, 698.46], GAP: 0.09, GAIN: 0.11, DECAY: 0.28 };   // C5 then F5
+  audio.stepDone = function () {
+    audio.init();
+    var D = audio.STEP_DONE;
+    D.HZ.forEach(function (hz, i) { pluck(hz, D.GAIN, D.DECAY, i * D.GAP); });
   };
   /* A coin (or a diamond) counting into the wallet. i alternates the pitch. */
   audio.coinTick = function (i) {
@@ -9779,6 +9803,12 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
      hint(ctx) an extra line for the card right now, or nothing (past satin: how to undo)
      copy(ctx, t)  { title, text } to show instead of title and text right now, or nothing
      afterCelebration  the card waits until the delivery celebration has played (tutorial-ui.js)
+     cue       done by doing something on the stage (cut, sand, spray, chop): finishing it
+               earns the "step done" ding and check badge, since the card is faded under
+               the finger and the player can't see the step move on (takeCue, tutorial-ui.js).
+               Steps finished by tapping a button don't cue: the tap is its own feedback.
+               A function cue(ctx) decides when a step can end either way (turn: by
+               reaching the line, which cues, or by tapping PAINT early, which doesn't).
      mode      the lathe mode the step starts in (an order starts at the chisel)
      replay    what changes when the flow is replayed (see below): any of the
                fields above, and skip: true to leave the step out
@@ -9862,7 +9892,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
 
   var STEPS = [
     /* ---- the lathe, on a practice piece of real pine ---- */
-    { id: "cut", screen: "lathe", unlock: ["lathe"], target: ["#stage"],
+    { id: "cut", cue: true, screen: "lathe", unlock: ["lathe"], target: ["#stage"],
       title: "Your lathe",
       text: "A pine log is spinning. Touch below it, then nudge your finger up to push the chisel in. Slow and steady cuts deep. Take off a little wood. If this card is in the way, tap the glowing button at its top right to tuck it away.",
       showMin: true,
@@ -9872,7 +9902,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       text: "Wood comes off the chisel a bit rough. Tap SANDPAPER.",
       hint: function (c) { var m = s(c, "mode"); return m && m !== "cut" ? "The sandpaper is with the chisels: tap CUT first." : null; },
       done: function (c) { return s(c, "tip") === "sand"; } },
-    { id: "sand", screen: "lathe", target: ["#stage"],
+    { id: "sand", cue: true, screen: "lathe", target: ["#stage"],
       title: "Sand it smooth",
       text: "Press it to the spinning wood, just like the chisel. The dark lines fade and dust flies off. When the dust thins out, that spot is smooth. Sand until SMOOTH reads " + Math.round(SAND_SMOOTH * 100) + "%.",
       done: function (c) { return n(c, "smoothHere") >= SAND_SMOOTH; },
@@ -9882,7 +9912,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       title: "Nice and smooth",
       text: "Smooth. Now let's give it some colour. Tap PAINT.",
       done: function (c) { var m = s(c, "mode"); return !!m && m !== "cut"; } },
-    { id: "paint", screen: "lathe", target: ["#swatches"],
+    { id: "paint", cue: true, screen: "lathe", target: ["#swatches"],
       title: "Paint it spinning",
       text: "Pick a colour, then touch below the log and nudge up, just like cutting. The wide brush lays a coat, the liner a thin line. Slow and steady gives a solid coat.",
       done: function (c) { return n(c, "coverage") >= PAINT_COVER; } },
@@ -9890,7 +9920,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       title: "Looking good",
       text: "Last comes the finish. Tap FINISH.",
       done: function (c) { return s(c, "mode") === "finish"; } },
-    { id: "finish", screen: "lathe", target: ["#stage"],
+    { id: "finish", cue: true, screen: "lathe", target: ["#stage"],
       title: "Spray the sheen",
       text: "Touch below and nudge up to mist it. The more you spray, the glossier it gets. Watch the lamp catch the shine. This one wants satin: spray until the SHEEN meter reads Satin, and no further.",
       hint: function (c) { return n(c, "sheenRank") >= 2 ? "That went past satin into gloss. Tap UNDO (the round arrow by DONE) to clear just the finish, then mist it more lightly." : null; },
@@ -9917,7 +9947,8 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       replay: { rescue: null, title: "Pick an order", target: ['[data-act="take"]', '[data-act="lathe"]', ".order[data-order]"],
         text: "Each order names a shape, a wood, a paint and a finish. The card says if your shed has that wood. Tap TAKE IT (or PRACTISE IT if you have none).",
         done: function (c) { return !!s(c, "activeWood") && s(c, "screen") === "lathe"; } } },
-    { id: "turn", screen: "lathe", target: ["#profileBar"], mode: "cut",
+    { id: "turn", cue: function (c) { return n(c, "shape") >= SHAPE_GOOD; },   // reached the line, not just tapped PAINT
+      screen: "lathe", target: ["#profileBar"], mode: "cut",
       title: "Turn to the line",
       text: "The dashed line is the shape they want, on the log and in the strip below it. Cut down to it. SHAPE shows how close you are.",
       done: function (c) { return n(c, "shape") >= SHAPE_GOOD || (s(c, "mode") && s(c, "mode") !== "cut"); },
@@ -9990,11 +10021,11 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       replay: { text: "Tap a grown tree, then HARVEST to take it to the forest.", rescue: function (c) { if (!n(c, "grownAll")) return "speed"; } } },
 
     /* ---- the forest ---- */
-    { id: "chop", screen: "harvest", target: [],
+    { id: "chop", cue: true, screen: "harvest", target: [],
       title: "Chop it down",
       text: "Swipe into the trunk from the side. A quick swing bites deeper. Keep chopping until it cracks. It falls the way you cut.",
       done: function (c) { var p = s(c, "harvestPhase"); return p === "delimb" || p === "saw" || p === "done" || s(c, "screen") === "lathe"; } },
-    { id: "delimb", screen: "harvest", target: [],
+    { id: "delimb", cue: true, screen: "harvest", target: [],
       title: "Clear the limbs",
       text: "Swipe across each branch to cut it off. Two thirds of a limb off is enough.",
       done: function (c) { var p = s(c, "harvestPhase"); return p === "saw" || p === "done" || s(c, "screen") === "lathe"; } },
@@ -10152,10 +10183,11 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     }
     /* Look at the game and move on as far as the player has got. Call often
        (every second, and after anything the player does). */
+    var cue = false;   // a cue step was finished since the UI last asked (not saved)
     function check() {
       var guard = 0, cur = current();
       while (cur && guard++ < STEPS.length * 2) {
-        if (cur.done(ctx, api)) { advance(); cur = current(); continue; }
+        if (cur.done(ctx, api)) { if (cur.cue && (typeof cur.cue !== "function" || cur.cue(ctx, api))) cue = true; advance(); cur = current(); continue; }
         var back = cur.rescue ? cur.rescue(ctx, api) : null;
         if (back && BY_ID[back] && back !== cur.id) { go(back); cur = current(); continue; }
         break;
@@ -10209,8 +10241,11 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       return true;
     }
 
+    /* True once if a cue step was finished since the last call (several in one check: one cue). */
+    function takeCue() { var c = cue; cue = false; return c; }
+
     var api = {
-      state: T, current: current, unlocked: unlocked, check: check, advance: advance, dismiss: dismiss, skip: skip,
+      state: T, current: current, takeCue: takeCue, unlocked: unlocked, check: check, advance: advance, dismiss: dismiss, skip: skip,
       replay: replay, give: give, skipGrant: skipGrant, noteDelivery: noteDelivery, base: function () { return T.base || {}; },
       get done() { return T.done; }, isActive: function () { return !T.done; },
       isReplay: function () { return !T.done && T.replay; },
@@ -13375,6 +13410,28 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
   arrow.setAttribute("aria-hidden", "true");
   arrow.innerHTML = '<svg width="44" height="52" viewBox="0 0 34 40"><path d="M17 3 L31 19 H22 V37 H12 V19 H3 Z" fill="#e8a33d" stroke="#1b130b" stroke-width="2.4" stroke-linejoin="round"/></svg>';
   document.body.appendChild(ring); document.body.appendChild(arrow); document.body.appendChild(card);
+  /* "Step done": when a step is finished by doing something on the stage, the card is
+     faded under the finger, so a ding plays and a green check badge pops in at the top
+     of the screen, away from the finger. It stays while a finger is down and leaves
+     a moment after the last one lifts (or after BADGE_MS with no finger down); the
+     card then fades back with the next step. */
+  var BADGE_MS = 1200, BADGE_AFTER_LIFT_MS = 500;
+  var badge = document.createElement("div");
+  badge.id = "stepDone"; badge.className = "step-done"; badge.hidden = true;
+  badge.setAttribute("role", "status"); badge.setAttribute("aria-live", "polite");
+  badge.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 L10 17.5 L19 7"/></svg><span>Step done</span>';
+  document.body.appendChild(badge);
+  var badgeTimer = 0;
+  function hideBadgeSoon(ms) {
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () { badgeTimer = 0; if (!touchCount) badge.hidden = true; }, ms);
+  }
+  function stepDone() {
+    if (L.audio && L.audio.stepDone) L.audio.stepDone();
+    badge.hidden = false;
+    badge.classList.remove("pop"); void badge.offsetWidth; badge.classList.add("pop");
+    if (!touchCount) hideBadgeSoon(BADGE_MS); else clearTimeout(badgeTimer);
+  }
 
   /* The card can be tucked away when it is in the way (over the log, say). It shrinks
      into a glowing button: in the lathe's bottom row, by DONE, or floating at the
@@ -13478,7 +13535,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
   function onPointerEnd(e) {
     if (!touching[e.pointerId]) return;
     delete touching[e.pointerId]; touchCount--;
-    if (!touchCount) fadeBack();
+    if (!touchCount) { fadeBack(); if (!badge.hidden) hideBadgeSoon(BADGE_AFTER_LIFT_MS); }
   }
   ["stage", "hstage"].forEach(function (id) { var el = $(id); if (el) el.addEventListener("pointerdown", onStageDown, true); });
   document.addEventListener("pointerup", onPointerEnd, true);
@@ -13625,6 +13682,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
   /* ---------------- the loop ---------------- */
   function refresh() {
     tut.check();
+    if (tut.takeCue && tut.takeCue()) stepDone();
     var st = tut.current();
     syncTabs();
     if ((st ? st.id : null) !== shownId || (st && !confirming && (st.hint ? st.hint(ctx) : null) !== shownHint)) {
@@ -13667,7 +13725,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
   syncTabs();
   start();
 
-  root.__tutorial = { tutorial: tut, ctx: ctx, refresh: refresh, card: card, ring: ring, arrow: arrow, pill: pill, minimize: minimize, restore: restore, get minimized() { return minimized; } };
+  root.__tutorial = { tutorial: tut, ctx: ctx, refresh: refresh, card: card, badge: badge, ring: ring, arrow: arrow, pill: pill, minimize: minimize, restore: restore, get minimized() { return minimized; } };
 })(window);
 </script>
   </body>
