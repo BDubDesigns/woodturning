@@ -1,7 +1,10 @@
 # Runs every test on each pull request and on pushes to master, so a PR shows
 # green or red on GitHub without anyone running the suite by hand.
 #   unit:    the Node model tests (npm test), a few seconds
-#   browser: each Playwright check in its own job, all at once
+#   browser: each old hand-written Playwright suite (tests/e2e*.mjs) in its own job
+#   timings / e2e / record-timings: the @playwright/test specs in e2e/, split across
+#     machines by each test's measured time (qc-kit's e2e-shards, as Empty Your Warchest
+#     does). The old suites move over a few at a time (issue #56).
 # The browser checks drive the game on its test clock (?testclock), so they do
 # not depend on how fast this machine renders; GitHub's runners have no GPU and
 # need none.
@@ -26,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
       - run: npm test
 
   browser:
@@ -37,15 +40,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [e2e, e2e-farm, e2e-mine, e2e-harvest-look, e2e-paint, e2e-commissions, e2e-shop, e2e-tutorial, e2e-haptics, e2e-orders-wood, e2e-progress, e2e-decor]
+        suite: [e2e, e2e-farm, e2e-mine, e2e-harvest-look, e2e-paint, e2e-commissions, e2e-tutorial, e2e-haptics, e2e-orders-wood, e2e-progress, e2e-decor]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      # the same Playwright the cloud sessions use, so a check behaves the same in both places
-      - run: npm install --no-save --no-audit --no-fund playwright@1.63.0
-      - run: npx playwright install --with-deps chromium
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      # Only the headless shell the checks launch, and the one library the runner image lacks
+      # (--with-deps also installed fonts and a full Chrome the checks never open).
+      - run: sudo apt-get install -y --no-install-recommends libasound2t64
+      - run: npx playwright install --only-shell chromium
       # The licensed shop cat lives in a private repo (BDubDesigns/woodturning-assets), read
       # with the ASSETS_TOKEN secret; the build puts it in scrambled. Never commit it here.
       - name: Private assets
@@ -60,3 +66,111 @@ jobs:
         run: node tools/build.mjs
       - name: Run ${{ matrix.suite }}
         run: node tests/${{ matrix.suite }}.mjs lathe.html
+
+  # Which timings the e2e shards split by: the newest a master run recorded, looked up once so
+  # every machine reads the same file. None found: they split by count.
+  timings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      artifact: ${{ steps.find.outputs.artifact }}
+    steps:
+      - id: find
+        uses: BDubDesigns/qc-kit/actions/find-timings@v0.1.0
+
+  # The @playwright/test specs (e2e/), split across machines that run at the same time, one
+  # browser each (playwright.config.mjs), balanced by each test's measured time. Add shards as
+  # more suites move over.
+  e2e:
+    needs: timings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get install -y --no-install-recommends libasound2t64
+      - run: npx playwright install --only-shell chromium
+      - name: Private assets
+        continue-on-error: true
+        if: env.ASSETS_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: BDubDesigns/woodturning-assets
+          token: ${{ secrets.ASSETS_TOKEN }}
+          path: private-assets
+      - uses: BDubDesigns/qc-kit/actions/download-timings@v0.1.0
+        with:
+          artifact: ${{ needs.timings.outputs.artifact }}
+      - run: npx playwright test --shard=${{ matrix.shard }}/2
+        env:
+          # qc-kit's reporter splits by these times and records this machine's.
+          PW_TIMINGS: e2e-timings/e2e-timings.json
+          PW_TIMES_OUT: e2e-times/shard-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-times-${{ matrix.shard }}
+          path: e2e-times
+          if-no-files-found: ignore
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: failure() || cancelled()
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  # Folds every shard's measured times into the timings, averaged with earlier runs' (one run
+  # over-fits). Only master's are read by later runs.
+  record-timings:
+    needs: [timings, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: BDubDesigns/qc-kit/actions/download-timings@v0.1.0
+        with:
+          artifact: ${{ needs.timings.outputs.artifact }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: e2e-times-*
+          path: e2e-times
+          merge-multiple: true
+      - run: |
+          shopt -s nullglob
+          times=(e2e-times/*.json)
+          if [ ${#times[@]} -eq 0 ]; then echo "No shard measured anything"; exit 0; fi
+          npx qc-merge-timings e2e-timings.json e2e-timings/e2e-timings.json "${times[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-timings
+          path: e2e-timings.json
+          if-no-files-found: ignore
+          retention-days: 90
