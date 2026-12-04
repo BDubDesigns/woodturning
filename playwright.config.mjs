@@ -4,6 +4,7 @@
 //   npm run test:e2e                 build lathe.html, run every spec
 //   npm run test:e2e -- shop         just the shop spec
 //   PW_SOFTWARE=1 npm run test:e2e   render 3D in software, as CI does
+//   PW_CHROMIUM=<path> ...           use a browser already installed (no download)
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
@@ -30,9 +31,14 @@ export default defineConfig({
     // Local runs draw 3D on the machine's GPU (ANGLE on Vulkan): about 5x faster than software,
     // and a machine with no GPU falls back to software anyway. CI's runners have no GPU and stay
     // in software; PW_SOFTWARE=1 does the same locally.
-    ...(!process.env.CI && !process.env.PW_SOFTWARE && {
-      launchOptions: { args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] },
-    }),
+    launchOptions: {
+      ...(!process.env.CI && !process.env.PW_SOFTWARE && {
+        args: ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"],
+      }),
+      // PW_CHROMIUM=/path/to/chrome-headless-shell: a browser already on the machine, for
+      // sandboxes (cloud Claude sessions) that can't download this Playwright's own.
+      ...(process.env.PW_CHROMIUM && { executablePath: process.env.PW_CHROMIUM }),
+    },
   },
   projects: [{ name: "mobile-chromium" }],
 });
