@@ -902,6 +902,14 @@ header .gear-btn { margin-left: 4px; }
   border: 3px solid var(--amber); box-shadow: 0 0 0 4px rgba(232, 163, 61, 0.25);
   animation: coach-pulse 1.4s ease-in-out infinite;
 }
+/* and a ripple going out from it, again and again: a selected button never moves like this,
+   so the ring can't be mistaken for one that is already chosen */
+.coach-ring::after {
+  content: ""; position: absolute; inset: -3px; border-radius: inherit;
+  border: 3px solid var(--amber); pointer-events: none;
+  animation: coach-ripple 1.3s ease-out infinite;
+}
+@keyframes coach-ripple { from { transform: scale(1); opacity: 0.85; } to { transform: scale(1.35); opacity: 0; } }
 /* the arrow under a tab the coach wants tapped; it bounces up at it */
 .coach-arrow {
   position: fixed; z-index: 61; pointer-events: none; width: 44px; height: 52px;
@@ -912,7 +920,7 @@ header .gear-btn { margin-left: 4px; }
 @keyframes coach-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(8px); } }
 @keyframes coach-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 4px rgba(232, 163, 61, 0.25); } 50% { box-shadow: 0 0 0 10px rgba(232, 163, 61, 0.08); } }
-@media (prefers-reduced-motion: reduce) { .coach, .coach.touching, .coach-ring, .coach-arrow, .coach-pill { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .coach, .coach.touching, .coach-ring, .coach-ring::after, .coach-arrow, .coach-pill { animation: none; transition: none; } .coach-ring::after { display: none; } }
 
 /* ---------------- your pieces (commissions-ui.js showPieces) ---------------- */
 .pieces-card { max-height: calc(100vh - 36px); display: flex; flex-direction: column; }
