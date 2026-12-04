@@ -1,6 +1,8 @@
 # Publishes the live site to the gh-pages branch whenever master changes.
 # (Repo Settings > Pages > Source: "Deploy from a branch", branch gh-pages, folder /.)
 # The pr-preview/ folder holds open pull-request previews (see pr-preview.yml), so it is kept.
+# The site is served at cozylathe.com: the CNAME file below tells GitHub Pages the custom
+# domain. It is written on every deploy because the deploy replaces the branch contents.
 name: Deploy site
 
 on:
@@ -43,6 +45,7 @@ jobs:
           mkdir _site
           cp index.html _site/
           node tools/build.mjs _site/lathe.html
+          echo "cozylathe.com" > _site/CNAME
       - uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: gh-pages
