@@ -582,3 +582,42 @@ test("a replay shows the cards only if its delivery reaches them; otherwise it p
   r.t.dismiss(); r.t.check();
   assert.equal(id(r.t), "to_farm");
 });
+
+// ---------- the "step done" cue (tutorial-ui.js plays the ding and shows the badge) ----------
+test("finishing a step done on the stage cues once; a step finished by a tap does not", () => {
+  const { c, t } = flow();
+  assert.equal(t.takeCue(), false, "nothing finished yet");
+  c.v.removed = 1; t.check();
+  assert.equal(id(t), "pick_sand");
+  assert.equal(t.takeCue(), true, "the cut was done by cutting: cue");
+  assert.equal(t.takeCue(), false, "a cue is taken once");
+  c.v.tip = "sand"; t.check();
+  assert.equal(id(t), "sand");
+  assert.equal(t.takeCue(), false, "picking the sandpaper is a tap: no cue");
+});
+
+test("several steps finished in one check give one cue", () => {
+  const { c, t } = flow({ removed: 0.1, mode: "finish", coverage: 0.5, sheenRank: 1, tip: "sand", smoothHere: 0.7 });
+  c.pieces.pine = 1;
+  t.check();
+  assert.equal(id(t), "to_orders");
+  assert.equal(t.takeCue(), true);
+  assert.equal(t.takeCue(), false);
+});
+
+test("the stage steps are the cued ones", () => {
+  const cued = T.STEPS.filter((s) => s.cue).map((s) => s.id);
+  assert.deepEqual(cued, ["cut", "sand", "paint", "finish", "turn", "chop", "delimb"]);
+});
+
+test("turning cues when the shape reaches the line, not when PAINT is tapped early", () => {
+  const reach = (shape, mode) => {
+    const { c, t } = flow();
+    t.state.step = "turn";
+    c.v.activeWood = "pine"; c.v.shape = shape; c.v.mode = mode;
+    t.check();
+    return { moved: id(t) !== "turn", cue: t.takeCue() };
+  };
+  assert.deepEqual(reach(T.SHAPE_GOOD, "cut"), { moved: true, cue: true });
+  assert.deepEqual(reach(0, "paint"), { moved: true, cue: false });
+});

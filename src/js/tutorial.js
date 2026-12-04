@@ -18,6 +18,12 @@
      hint(ctx) an extra line for the card right now, or nothing (past satin: how to undo)
      copy(ctx, t)  { title, text } to show instead of title and text right now, or nothing
      afterCelebration  the card waits until the delivery celebration has played (tutorial-ui.js)
+     cue       done by doing something on the stage (cut, sand, spray, chop): finishing it
+               earns the "step done" ding and check badge, since the card is faded under
+               the finger and the player can't see the step move on (takeCue, tutorial-ui.js).
+               Steps finished by tapping a button don't cue: the tap is its own feedback.
+               A function cue(ctx) decides when a step can end either way (turn: by
+               reaching the line, which cues, or by tapping PAINT early, which doesn't).
      mode      the lathe mode the step starts in (an order starts at the chisel)
      replay    what changes when the flow is replayed (see below): any of the
                fields above, and skip: true to leave the step out
@@ -101,7 +107,7 @@
 
   var STEPS = [
     /* ---- the lathe, on a practice piece of real pine ---- */
-    { id: "cut", screen: "lathe", unlock: ["lathe"], target: ["#stage"],
+    { id: "cut", cue: true, screen: "lathe", unlock: ["lathe"], target: ["#stage"],
       title: "Your lathe",
       text: "A pine log is spinning. Touch below it, then nudge your finger up to push the chisel in. Slow and steady cuts deep. Take off a little wood. If this card is in the way, tap the glowing button at its top right to tuck it away.",
       showMin: true,
@@ -111,7 +117,7 @@
       text: "Wood comes off the chisel a bit rough. Tap SANDPAPER.",
       hint: function (c) { var m = s(c, "mode"); return m && m !== "cut" ? "The sandpaper is with the chisels: tap CUT first." : null; },
       done: function (c) { return s(c, "tip") === "sand"; } },
-    { id: "sand", screen: "lathe", target: ["#stage"],
+    { id: "sand", cue: true, screen: "lathe", target: ["#stage"],
       title: "Sand it smooth",
       text: "Press it to the spinning wood, just like the chisel. The dark lines fade and dust flies off. When the dust thins out, that spot is smooth. Sand until SMOOTH reads " + Math.round(SAND_SMOOTH * 100) + "%.",
       done: function (c) { return n(c, "smoothHere") >= SAND_SMOOTH; },
@@ -121,7 +127,7 @@
       title: "Nice and smooth",
       text: "Smooth. Now let's give it some colour. Tap PAINT.",
       done: function (c) { var m = s(c, "mode"); return !!m && m !== "cut"; } },
-    { id: "paint", screen: "lathe", target: ["#swatches"],
+    { id: "paint", cue: true, screen: "lathe", target: ["#swatches"],
       title: "Paint it spinning",
       text: "Pick a colour, then touch below the log and nudge up, just like cutting. The wide brush lays a coat, the liner a thin line. Slow and steady gives a solid coat.",
       done: function (c) { return n(c, "coverage") >= PAINT_COVER; } },
@@ -129,7 +135,7 @@
       title: "Looking good",
       text: "Last comes the finish. Tap FINISH.",
       done: function (c) { return s(c, "mode") === "finish"; } },
-    { id: "finish", screen: "lathe", target: ["#stage"],
+    { id: "finish", cue: true, screen: "lathe", target: ["#stage"],
       title: "Spray the sheen",
       text: "Touch below and nudge up to mist it. The more you spray, the glossier it gets. Watch the lamp catch the shine. This one wants satin: spray until the SHEEN meter reads Satin, and no further.",
       hint: function (c) { return n(c, "sheenRank") >= 2 ? "That went past satin into gloss. Tap UNDO (the round arrow by DONE) to clear just the finish, then mist it more lightly." : null; },
@@ -156,7 +162,8 @@
       replay: { rescue: null, title: "Pick an order", target: ['[data-act="take"]', '[data-act="lathe"]', ".order[data-order]"],
         text: "Each order names a shape, a wood, a paint and a finish. The card says if your shed has that wood. Tap TAKE IT (or PRACTISE IT if you have none).",
         done: function (c) { return !!s(c, "activeWood") && s(c, "screen") === "lathe"; } } },
-    { id: "turn", screen: "lathe", target: ["#profileBar"], mode: "cut",
+    { id: "turn", cue: function (c) { return n(c, "shape") >= SHAPE_GOOD; },   // reached the line, not just tapped PAINT
+      screen: "lathe", target: ["#profileBar"], mode: "cut",
       title: "Turn to the line",
       text: "The dashed line is the shape they want, on the log and in the strip below it. Cut down to it. SHAPE shows how close you are.",
       done: function (c) { return n(c, "shape") >= SHAPE_GOOD || (s(c, "mode") && s(c, "mode") !== "cut"); },
@@ -229,11 +236,11 @@
       replay: { text: "Tap a grown tree, then HARVEST to take it to the forest.", rescue: function (c) { if (!n(c, "grownAll")) return "speed"; } } },
 
     /* ---- the forest ---- */
-    { id: "chop", screen: "harvest", target: [],
+    { id: "chop", cue: true, screen: "harvest", target: [],
       title: "Chop it down",
       text: "Swipe into the trunk from the side. A quick swing bites deeper. Keep chopping until it cracks. It falls the way you cut.",
       done: function (c) { var p = s(c, "harvestPhase"); return p === "delimb" || p === "saw" || p === "done" || s(c, "screen") === "lathe"; } },
-    { id: "delimb", screen: "harvest", target: [],
+    { id: "delimb", cue: true, screen: "harvest", target: [],
       title: "Clear the limbs",
       text: "Swipe across each branch to cut it off. Two thirds of a limb off is enough.",
       done: function (c) { var p = s(c, "harvestPhase"); return p === "saw" || p === "done" || s(c, "screen") === "lathe"; } },
@@ -391,10 +398,11 @@
     }
     /* Look at the game and move on as far as the player has got. Call often
        (every second, and after anything the player does). */
+    var cue = false;   // a cue step was finished since the UI last asked (not saved)
     function check() {
       var guard = 0, cur = current();
       while (cur && guard++ < STEPS.length * 2) {
-        if (cur.done(ctx, api)) { advance(); cur = current(); continue; }
+        if (cur.done(ctx, api)) { if (cur.cue && (typeof cur.cue !== "function" || cur.cue(ctx, api))) cue = true; advance(); cur = current(); continue; }
         var back = cur.rescue ? cur.rescue(ctx, api) : null;
         if (back && BY_ID[back] && back !== cur.id) { go(back); cur = current(); continue; }
         break;
@@ -448,8 +456,11 @@
       return true;
     }
 
+    /* True once if a cue step was finished since the last call (several in one check: one cue). */
+    function takeCue() { var c = cue; cue = false; return c; }
+
     var api = {
-      state: T, current: current, unlocked: unlocked, check: check, advance: advance, dismiss: dismiss, skip: skip,
+      state: T, current: current, takeCue: takeCue, unlocked: unlocked, check: check, advance: advance, dismiss: dismiss, skip: skip,
       replay: replay, give: give, skipGrant: skipGrant, noteDelivery: noteDelivery, base: function () { return T.base || {}; },
       get done() { return T.done; }, isActive: function () { return !T.done; },
       isReplay: function () { return !T.done && T.replay; },

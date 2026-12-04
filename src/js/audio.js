@@ -168,6 +168,14 @@
     });
     audio.burst("highpass", 6500, 0.5, 0.35, 0.025, (n - 1) * C.LEVEL_GAP);   // a little shimmer on the top note
   };
+  /* A tutorial step finished mid-stroke (tutorial-ui.js): two quick, warm plucks, a fourth
+     apart. Softer and shorter than levelUp, so progress never sounds like a reward. */
+  audio.STEP_DONE = { HZ: [523.25, 698.46], GAP: 0.09, GAIN: 0.11, DECAY: 0.28 };   // C5 then F5
+  audio.stepDone = function () {
+    audio.init();
+    var D = audio.STEP_DONE;
+    D.HZ.forEach(function (hz, i) { pluck(hz, D.GAIN, D.DECAY, i * D.GAP); });
+  };
   /* A coin (or a diamond) counting into the wallet. i alternates the pitch. */
   audio.coinTick = function (i) {
     var C = audio.CEL;
