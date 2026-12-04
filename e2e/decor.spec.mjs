@@ -122,6 +122,8 @@ async function withCat(page) {
 }
 
 test("the cat wakes when you cut, walks off when you stop, and sleeps again after", async ({ page }) => {
+  // the walk plays out frame by frame, which in CI's software 3D takes about 40 s
+  test.setTimeout(120_000);
   await withCat(page);
   expect((await shown(page)).catModel, "the cat model loads from the private assets").toBe(true);
   // a real cut: press below the log and push up into it while the clock runs
