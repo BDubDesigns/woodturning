@@ -848,6 +848,22 @@ header .gear-btn { margin-left: 4px; }
 }
 .coach-min:active { transform: scale(0.94); }
 .coach-min.glow { color: var(--amber); border-color: var(--amber); animation: coach-glow 1.6s ease-in-out infinite; }
+/* "Step done" (tutorial-ui.js): a green check at the top of the screen when a step is
+   finished mid-stroke, while the card is faded under the finger */
+.step-done {
+  position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 61;
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px;
+  border-radius: 999px; background: #2f6b3a; color: #f1f7ee; border: 1px solid #6fbf73;
+  font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
+.step-done[hidden] { display: none; }
+.step-done.pop { animation: step-done-pop 0.35s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes step-done-pop { from { opacity: 0; transform: translateX(-50%) scale(0.6); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .step-done.pop { animation: step-done-fade 0.2s ease-out; }
+  @keyframes step-done-fade { from { opacity: 0; } to { opacity: 1; } }
+}
 /* the tucked-away card: a glowing button by DONE, or floating on the other screens */
 .coach-pill {
   border-color: var(--amber) !important; color: var(--amber);

@@ -116,6 +116,28 @@
   arrow.setAttribute("aria-hidden", "true");
   arrow.innerHTML = '<svg width="44" height="52" viewBox="0 0 34 40"><path d="M17 3 L31 19 H22 V37 H12 V19 H3 Z" fill="#e8a33d" stroke="#1b130b" stroke-width="2.4" stroke-linejoin="round"/></svg>';
   document.body.appendChild(ring); document.body.appendChild(arrow); document.body.appendChild(card);
+  /* "Step done": when a step is finished by doing something on the stage, the card is
+     faded under the finger, so a ding plays and a green check badge pops in at the top
+     of the screen, away from the finger. It stays while a finger is down and leaves
+     a moment after the last one lifts (or after BADGE_MS with no finger down); the
+     card then fades back with the next step. */
+  var BADGE_MS = 1200, BADGE_AFTER_LIFT_MS = 500;
+  var badge = document.createElement("div");
+  badge.id = "stepDone"; badge.className = "step-done"; badge.hidden = true;
+  badge.setAttribute("role", "status"); badge.setAttribute("aria-live", "polite");
+  badge.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 L10 17.5 L19 7"/></svg><span>Step done</span>';
+  document.body.appendChild(badge);
+  var badgeTimer = 0;
+  function hideBadgeSoon(ms) {
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () { badgeTimer = 0; if (!touchCount) badge.hidden = true; }, ms);
+  }
+  function stepDone() {
+    if (L.audio && L.audio.stepDone) L.audio.stepDone();
+    badge.hidden = false;
+    badge.classList.remove("pop"); void badge.offsetWidth; badge.classList.add("pop");
+    if (!touchCount) hideBadgeSoon(BADGE_MS); else clearTimeout(badgeTimer);
+  }
 
   /* The card can be tucked away when it is in the way (over the log, say). It shrinks
      into a glowing button: in the lathe's bottom row, by DONE, or floating at the
@@ -219,7 +241,7 @@
   function onPointerEnd(e) {
     if (!touching[e.pointerId]) return;
     delete touching[e.pointerId]; touchCount--;
-    if (!touchCount) fadeBack();
+    if (!touchCount) { fadeBack(); if (!badge.hidden) hideBadgeSoon(BADGE_AFTER_LIFT_MS); }
   }
   ["stage", "hstage"].forEach(function (id) { var el = $(id); if (el) el.addEventListener("pointerdown", onStageDown, true); });
   document.addEventListener("pointerup", onPointerEnd, true);
@@ -366,6 +388,7 @@
   /* ---------------- the loop ---------------- */
   function refresh() {
     tut.check();
+    if (tut.takeCue && tut.takeCue()) stepDone();
     var st = tut.current();
     syncTabs();
     if ((st ? st.id : null) !== shownId || (st && !confirming && (st.hint ? st.hint(ctx) : null) !== shownHint)) {
@@ -408,5 +431,5 @@
   syncTabs();
   start();
 
-  root.__tutorial = { tutorial: tut, ctx: ctx, refresh: refresh, card: card, ring: ring, arrow: arrow, pill: pill, minimize: minimize, restore: restore, get minimized() { return minimized; } };
+  root.__tutorial = { tutorial: tut, ctx: ctx, refresh: refresh, card: card, badge: badge, ring: ring, arrow: arrow, pill: pill, minimize: minimize, restore: restore, get minimized() { return minimized; } };
 })(window);
