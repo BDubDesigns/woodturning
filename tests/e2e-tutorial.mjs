@@ -152,7 +152,17 @@ await card();
     if (k === 20) { dust0 = await page.evaluate(() => window.__lathe.views.current.dustCount()); await card("sand-dust"); }
   }
   const smooth = await page.evaluate(() => window.__lathe.smoothHere());
+  // the step finished under the finger: a "step done" badge at the top, the card still faded
+  await page.waitForTimeout(100);
+  const held = await page.evaluate(() => {
+    const b = document.getElementById("stepDone"), r = b.getBoundingClientRect();
+    return { badge: !b.hidden && r.width > 0, top: r.top < window.innerHeight / 3, faded: document.getElementById("coach").classList.contains("touching") };
+  });
+  check(held.badge && held.top, "sanded enough with the finger still down: a STEP DONE badge pops in at the top");
+  check(held.faded, "and the card stays faded under the finger");
   await page.mouse.up();
+  await page.waitForTimeout(900);
+  check(await page.evaluate(() => document.getElementById("stepDone").hidden && !document.getElementById("coach").classList.contains("touching")), "the finger lifts: the badge goes and the card comes back with the next step");
   check(dust0 > 3, `the first pass throws dust (${dust0} motes)`);
   check(smooth >= 0.6, `SMOOTH reached ${Math.round(smooth * 100)}% in ${(k * 3 / 60).toFixed(1)} s of steady sanding`);
 }
