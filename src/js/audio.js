@@ -293,4 +293,14 @@
   };
 
   (root.Lathe || (root.Lathe = {})).audio = audio;
+  /* Switching to another app or tab: the browser stops drawing frames on its own, but the
+     audio engine would keep playing (the radio, a held hum), so it pauses with the page and
+     picks up where it left off on the way back. */
+  if (root.document) root.document.addEventListener("visibilitychange", function () {
+    var ctx = audio.ctx;
+    if (!ctx) return;
+    if (root.document.hidden) { if (ctx.state === "running") { audio.pausedByHide = true; ctx.suspend(); } }
+    else if (audio.pausedByHide) { audio.pausedByHide = false; ctx.resume(); }
+  });
+
 })(window);
