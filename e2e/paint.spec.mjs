@@ -6,6 +6,8 @@
 import { test, expect, gameUrl, tick } from "./game.mjs";
 
 test.use({ viewport: { width: 1100, height: 760 } });
+// real strokes in software-rendered 3D are slow on CI runners (the sweep test alone is ~30 s there)
+test.describe.configure({ timeout: 120_000 });
 
 const BANDED = { name: "Test bands", segments: [{ a: 0, b: 0.5, paint: "crimson" }, { a: 0.5, b: 1, paint: "cobalt" }], sheen: "gloss" };
 
