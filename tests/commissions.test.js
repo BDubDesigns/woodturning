@@ -327,3 +327,29 @@ test("smoothness: rough-sawn scores nothing, skew-finished about half, sanded fi
   assert.ok(Math.abs(smooth.total - rough.total - C.CFG.W_SMOOTH * (smooth.smooth - rough.smooth)) < 1e-9);
   assert.ok(smooth.total > rough.total);
 });
+
+/* ---------------- the browser demo's closed board (platform.js) ---------------- */
+
+test("a closed board takes no new customers: no refills, no rushes, no introductions, but open orders still count", () => {
+  let t = 1_000_000, shut = false;
+  const game = playedGame();
+  const state = St.createState(game, { now: () => t });
+  const board = C.createBoard(game, { state, now: () => t, closed: () => shut });
+  assert.equal(board.state.orders.length, C.CFG.BOARD_SIZE);
+  shut = true;
+  const id = board.state.orders[0].id;
+  assert.ok(board.decline(id).ok, "orders on the board can still be handled");
+  assert.equal(board.emptySlots(), 0, "no empty slot to wait on");
+  assert.equal(board.msUntilNext(), null);
+  t += 10 * C.CFG.NEW_ORDER_MS;
+  assert.deepEqual(board.refill(), []);
+  assert.deepEqual(board.resume(), []);
+  assert.equal(board.state.orders.length, C.CFG.BOARD_SIZE - 1);
+  assert.equal(board.rushNext().reason, "closed");
+  const before = board.state.introduced.length;
+  assert.equal(board.introduce(5), null);
+  assert.equal(board.state.introduced.length, before, "the rank's customer is not used up: they meet you in the app");
+  shut = false;
+  board.refill();
+  assert.equal(board.state.orders.length, C.CFG.BOARD_SIZE, "open again (the app), the board fills as usual");
+});

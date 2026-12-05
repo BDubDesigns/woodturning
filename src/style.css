@@ -806,6 +806,14 @@ header .gear-btn { margin-left: 4px; }
 .order .act.short { opacity: 0.6; }
 .order.empty .row { justify-content: center; margin-top: 10px; }
 .order.empty .act { flex: 0 1 240px; text-align: center; }
+/* the browser demo past its last rank (platform.js) */
+.order.app-card { border-color: var(--amber); text-align: center; padding: 16px 14px; }
+.o-app { margin: 0 0 6px; font-size: 15px; line-height: 1.45; }
+.o-app b { color: var(--amber); }
+.o-app-why { margin: 0; font-size: 13.5px; color: #d9c7a4; }
+.order.app-card .row { justify-content: center; margin-top: 12px; }
+.order.app-card .act { flex: 0 1 260px; }
+.mine-card.door { text-align: center; border-color: var(--amber); }
 .g-reject { margin: 8px 0 14px; padding: 9px 12px; border-radius: 8px; background: rgba(192, 57, 43, 0.18); border: 1px solid #a33; color: #ffcfc6; font-size: 14px; line-height: 1.4; }
 .g-bonus { margin-left: 6px; padding: 1px 7px; border-radius: 5px; background: #f2c230; color: #1b1405; font-weight: 700; font-size: 12px; }
 .g-pick.no { opacity: 0.55; cursor: default; }

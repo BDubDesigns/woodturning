@@ -153,10 +153,19 @@
     return '<button type="button" class="act' + (cls ? " " + cls : "") + '" data-act="' + data + '"><span class="an">' + label + '</span><span class="ad">' + desc + "</span></button>";
   }
   /* What DECLINE says: a new customer's first order took no slot, so nothing comes in its place. */
-  function declineText(o) { return o.intro ? "They'll order again another time" : "Another order comes in " + F.formatDuration(C.CFG.NEW_ORDER_MS); }
+  function declineText(o) { return o.intro ? "They'll order again another time" : board.closed() ? "No new order takes its place here" : "Another order comes in " + F.formatDuration(C.CFG.NEW_ORDER_MS); }
   function waitText() {
     var ms = board.msUntilNext();
     return ms == null ? "" : F.formatDuration(ms);
+  }
+
+  /* The browser demo past its last rank (platform.js): new customers wait in the app. */
+  function appCard() {
+    return '<article class="order app-card" data-app>' +
+      '<p class="o-app"><b>Bowls and your next customers are waiting in the app.</b> Your save comes with you.</p>' +
+      '<p class="o-app-why">Real vibration you can feel in the wood, full screen, and your save backed up.</p>' +
+      G.Platform.appButton("Google Play and the App Store") +
+      "</article>";
   }
 
   /* ---------------- the board ---------------- */
@@ -222,7 +231,8 @@
       h += '<article class="order empty"><p>A new order comes in <b data-wait>' + waitText() + "</b>.</p>" +
         '<div class="row">' + act("GET ONE NOW", cost + (cost === 1 ? " diamond" : " diamonds") + ". You have " + dia + ".", dia >= cost ? "" : "short", "rush") + "</div></article>";
     }
-    var tk = api.guided ? null : board.teaser();
+    if (board.closed() && !api.guided) h += appCard();
+    var tk = api.guided || board.closed() ? null : board.teaser();
     if (tk) {
       var tdef = C.PIECES[tk];
       h += '<article class="order teaser" data-teaser="' + tk + '">' + G.BlueprintArt.blueprintSVG(tk, { id: "teaser" + tk }) +
