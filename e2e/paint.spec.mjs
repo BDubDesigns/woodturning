@@ -77,12 +77,13 @@ const model = (page) => page.evaluate(() => {
   const S = window.__lathe, c = S.coat;
   return { coat: Array.from(c.coat), gloss: Array.from(c.gloss), color: Array.from(c.color), match: S.match(), mode: S.mode };
 });
-/* The two bands of BANDED laid straight into the model: crimson left, cobalt right. */
-const paintBands = (page) => page.evaluate(() => {
+/* The two bands of BANDED laid straight into the model: crimson left, cobalt right. The 3D view
+   repaints at most every other frame and the test clock draws one frame per advance, so draw two. */
+const paintBands = async (page) => { await page.evaluate(() => {
   const S = window.__lathe, P = window.Lathe.Paint, c = S.coat, n = c.coat.length;
   for (let i = 0; i < n; i++) { c.coat[i] = 1; c.color.set(P.PALETTE[i < n / 2 ? "crimson" : "cobalt"].rgb, i * 3); }
   c.version++;
-});
+}); await tick(page, 1 / 60); await tick(page, 1 / 60); };
 // The readouts (match %, sheen meter) refresh on a throttled tick and can be a few frames behind.
 const settled = (page, fn) => page.waitForFunction(fn, null, { timeout: 15000 });
 const visible = (page, sel) => page.locator(sel).isVisible();
