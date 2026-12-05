@@ -248,6 +248,7 @@ The lathe:
 ```
 src/index.html      dev entry: open directly, no build needed
 src/js/cutting.js   cutting model + pressure mapping (pure, no DOM; tests run in Node)
+src/js/bowl.js      bowl model: outside, remount, hollowing, wall warnings and cracks, grading (pure, no DOM)
 src/js/harvest.js   harvest model: chop, fall (rigid body), delimb, saw, blank (pure, tested in Node).
                     TREES holds one row of data per wood (trunk taper, branch layout, foliage)
 src/js/harvest-view.js  Canvas2D forest and saw view, input mapping, chips, leaves, shake
