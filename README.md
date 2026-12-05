@@ -269,7 +269,8 @@ src/js/audio.js     synthesised cut / motor / catch sounds
 src/vendor/         three.js r186 (bundled build that sets window.THREE)
 src/js/assets.js    unscrambles licensed assets from the private repo (the cat)
 tools/build.mjs     inlines src/ into the single-file lathe.html
-tests/              model tests (node --test) and a Playwright browser check
+tests/              model tests (node --test)
+e2e/                browser specs (@playwright/test), one file per part of the game
 ```
 
 Trees are data. `makeTree(seed, wood)` in `harvest.js` rolls a tree from the
@@ -286,8 +287,7 @@ know which view is showing. Tuning lives in `CFG` and `TIPS` at the top of `cutt
 
 ```
 npm test        # cutting model, farm model, save, harvest model, paint and finish model
-npm run e2e     # builds, then plays the harvest into the lathe, drives the lathe (both views), the farm, paint and finish, the commission board, the store and the new-player flow in Chromium
-npm run test:e2e  # just the @playwright/test specs in e2e/ (the store so far); add `-- shop` for one file
+npm run e2e     # builds, then every browser spec in e2e/ in Chromium; add `-- farm` for one file
 npm run build   # rebuild lathe.html after editing src/
 
 `lathe.html` is a build output and isn't committed. The licensed shop cat lives in
@@ -307,13 +307,14 @@ GPU or not, and a three-second hold takes milliseconds. Most checks use the flat
 short smoke test. GitHub Actions (`.github/workflows/test.yml`) runs `npm test`
 and every browser check on every pull request.
 
-The browser checks are moving from hand-written scripts (`tests/e2e*.mjs`, one CI
-job each) to `@playwright/test` specs in `e2e/` (issue #56), the way Empty Your
-Warchest runs them. The specs use QC Failed's shared test kit, `@qcfailed/kit`
+The browser checks are `@playwright/test` specs in `e2e/`, run the way Empty Your
+Warchest runs them (they moved from hand-written scripts in issue #56). The specs use QC Failed's shared test kit, `@qcfailed/kit`
 (BDubDesigns/qc-kit, installed from a release tag; `.npmrc` allows that): CI splits
 them across machines by each test's measured time. Locally they draw 3D on the GPU
 (about 5x faster); `PW_SOFTWARE=1` renders in software as CI does. A new spec
-starts from `e2e/game.mjs` (opens the built game, fails on page errors).
+starts from `e2e/game.mjs` (opens the built game, fails on page errors; `site` serves
+it over http for specs that reload). Specs that read real swipe speed (the harvest
+walk-through, the mine) record no trace: tracing slows every mouse move.
 
 ## Build order
 

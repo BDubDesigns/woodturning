@@ -1,9 +1,8 @@
 // Browser tests (e2e/*.spec.mjs), run by @playwright/test like Empty Your Warchest's, so every QC
-// Failed game tests the same way and shares qc-kit (BDubDesigns/qc-kit). The older hand-written
-// suites in tests/e2e*.mjs are moving here a few at a time (issue #56).
-//   npm run test:e2e                 build lathe.html, run every spec
-//   npm run test:e2e -- shop         just the shop spec
-//   PW_SOFTWARE=1 npm run test:e2e   render 3D in software, as CI does
+// Failed game tests the same way and shares qc-kit (BDubDesigns/qc-kit).
+//   npm run e2e                 build lathe.html, run every spec
+//   npm run e2e -- shop         just the shop spec
+//   PW_SOFTWARE=1 npm run e2e   render 3D in software, as CI does
 //   PW_CHROMIUM=<path> ...           use a browser already installed (no download)
 import { defineConfig } from "@playwright/test";
 
