@@ -12,6 +12,12 @@ async function open(page, money) {
 const is3d = (page) => page.evaluate(() => !!(window.__lathe.views && window.__lathe.views.current.kind === "3d"));
 // the test clock draws one frame per advance(): run frame by frame where the workshop's own timers matter
 const frames = (page, n) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.__lathe.advance(1 / 60); }, n);
+/* `s` seconds of game time for the cat, drawing one frame a second instead of sixty: the lathe
+   steps every 1/60 s (advance draws once), and the cat's own timers catch up without drawing. */
+const catSecs = (page, s) => page.evaluate((s) => {
+  const v = window.__lathe.views.current;
+  for (let k = 0; k < Math.round(s * 4); k++) { window.__lathe.advance(0.25); for (let i = 0; i < 14; i++) v.catTick(1 / 60); }
+}, s);
 /* What the 3D workshop shows, after a frame on the lathe screen. */
 async function shown(page) {
   await page.evaluate(() => { window.Game.showScreen("lathe"); window.__lathe.advance(1 / 30); });
@@ -122,9 +128,8 @@ async function withCat(page) {
 }
 
 test("the cat wakes when you cut, walks off when you stop, and sleeps again after", async ({ page }) => {
-  // The walk plays out frame by frame (the cat's timers run per drawn frame): about 2,400
-  // frames, some 3 minutes in CI's software 3D. The slowest test left; issue #56 has a note.
-  test.setTimeout(300_000);
+  // The walk takes about 40 s of game time; catSecs draws 4 frames a second of it, not 60.
+  test.setTimeout(120_000);
   await withCat(page);
   expect((await shown(page)).catModel, "the cat model loads from the private assets").toBe(true);
   // a real cut: press below the log and push up into it while the clock runs
@@ -140,11 +145,11 @@ test("the cat wakes when you cut, walks off when you stop, and sleeps again afte
   expect(await page.evaluate(() => window.__lathe.working), "the cut is under way").toBe(true);
   expect([c.catMode, c.catClip], "the first cut wakes it: it watches while you work").toEqual(["look", "look"]);
   await page.mouse.up();
-  await frames(page, 60);
+  await catSecs(page, 1);
   const x0 = (await shown(page)).catX;
   c = await shown(page);
   expect([c.catMode, c.catClip], "you lift your finger: it gets up and walks").toEqual(["walk", "walk"]);
-  for (let i = 0; i < 40 && (await shown(page)).catMode === "walk"; i++) await frames(page, 60);
+  for (let i = 0; i < 40 && (await shown(page)).catMode === "walk"; i++) await catSecs(page, 1);
   c = await shown(page);
   expect(["rest", "asleep"], "it lies down at the other end").toContain(c.catMode);
   expect(Math.abs(c.catX - x0), `it walked (${x0} -> ${c.catX})`).toBeGreaterThan(2);
@@ -153,9 +158,9 @@ test("the cat wakes when you cut, walks off when you stop, and sleeps again afte
   for (let i = 1; i <= 10; i++) { await page.mouse.move(at.x + 60, at.y - Math.min(40, 4 * i)); await frames(page, 4); }
   await page.mouse.up(); await frames(page, 1);
   expect((await shown(page)).catMode, "cutting again: it lifts its head").toBe("look");
-  await frames(page, 90);
+  await catSecs(page, 1.5);
   expect((await shown(page)).catMode, "but no second walk inside 30 s").toBe("rest");
-  await tick(page, 0.1); for (let i = 0; i < 5; i++) await frames(page, 60);
+  await tick(page, 0.1); await catSecs(page, 5);
   expect((await shown(page)).catMode, "5 s of quiet: asleep again").toBe("asleep");
 });
 
