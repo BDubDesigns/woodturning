@@ -9311,8 +9311,12 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       return b.outer[i] * (1 - f) + b.outer[i + 1] * f;
     }
     function syncBowlUI() {
-      if (remountBtn) remountBtn.hidden = !(S.bowl && S.bowl.phase === "outside");
-      root.dispatchEvent(new Event("resize"));   // the views lay a bowl out differently from a spindle
+      var hide = !(S.bowl && S.bowl.phase === "outside");
+      if (!remountBtn || remountBtn.hidden === hide) return;
+      remountBtn.hidden = hide;
+      // the footer may have changed height. Only then: a resize rebuilds the 3D decorations, so one on
+      // every mount would lose a cat still loading. (The views re-frame for a bowl on their own.)
+      root.dispatchEvent(new Event("resize"));
     }
     /* A practice bowl blank on the face mount. (Bowl orders and blanks from the shed are part 4.) */
     function mountBowl() {
