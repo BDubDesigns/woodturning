@@ -1,6 +1,6 @@
-# Woodturning
+# The Cozy Lathe
 
-A cozy woodturning game. Grow trees, chop them down, turn the logs on a lathe,
+A cozy woodturning game, live at [cozylathe.com](https://cozylathe.com). Grow trees, chop them down, turn the logs on a lathe,
 paint and finish them, and sell them on commission.
 
 The loop in one sentence: take a commission, grow the right tree, chop it,
