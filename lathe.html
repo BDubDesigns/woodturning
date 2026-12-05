@@ -1264,6 +1264,10 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="7" cy="12" rx="3" ry="6"/><path d="M7 6h11a3 6 0 0 1 0 12H7"/></svg>
             <span id="stockLabel">PRACTICE</span>
           </button>
+          <button class="ctl-btn primary" id="remountBtn" hidden title="Flip the bowl onto the chuck by its foot, to hollow it">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4"/><path d="M20 12a8 8 0 0 1-14 5.3"/><path d="M6 21v-4h4"/></svg>
+            REMOUNT
+          </button>
           <button class="ctl-btn primary" id="doneBtn" title="Take the piece off the lathe and keep it">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>
             DONE
@@ -5675,6 +5679,64 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     capB.rotation.x = Math.PI / 2; capB.position.y = -LOG_LEN / 2 + 0.001;
     spinGroup.add(capA); spinGroup.add(capB);
 
+    /* ---------------- a bowl (bowl.js; issue #52) ----------------
+       Drawn in place of the spindle while S.bowl is set: the outside revolved from the
+       live profile, rim to the headstock on the face mount, then foot in the chuck after
+       REMOUNT. The bed here sits closer to the axis than a real bowl blank's radius, so the
+       bowl is drawn at the size of a spindle blank (BOWL_K world units per bowl unit). */
+    var BC = L.Bowl ? L.Bowl.CFG : null, BOWL_K = BC ? R0 / BC.R0 : 1;
+    var BOWL_X0 = -LOG_LEN / 2;                        // the bowl starts at the headstock's spur
+    var bowlGroup = new THREE.Group(); bowlGroup.visible = false; spinGroup.add(bowlGroup);
+    var bowlMat = new THREE.MeshStandardMaterial({ map: (function () { var t = new THREE.CanvasTexture(woodCanvas); t.colorSpace = THREE.SRGBColorSpace; return t; })(), roughness: 0.8, metalness: 0 });
+    var bowlGeo = null, bowlMesh = null, bowlFor = null, bowlSeen = -1, bowlFlipSeen = null;
+    var faceplate = cylX(0.78, 0.78, 0.12, castDark, BOWL_X0 + 0.06, CENTER_Y, 0, 30, true); faceplate.visible = false;
+    var bowlChuck = cylX(0.46, 0.5, 0.42, steelDark, BOWL_X0 + 0.2, CENTER_Y, 0, 24, true); bowlChuck.visible = false;
+    function bowlLen() { return BC.LEN * BOWL_K; }
+    /* Where the bowl starts along the axis: just past the faceplate, or past the chuck's jaws. */
+    function bowlX0() { return BOWL_X0 + (S.bowl && S.bowl.phase === "inside" ? 0.41 : 0.12); }
+    /* The flip after REMOUNT: which way round it is drawn, and how far through edge-on it is. */
+    function bowlPose(b) {
+      var a = Math.min(1, Math.max(0, S.remountT / 0.5)), anim = b.phase === "inside" && a < 1;
+      return { flip: b.phase === "outside" || (anim && a < 0.5), squash: anim ? Math.max(0.04, Math.abs(Math.cos(Math.PI * a))) : 1 };
+    }
+    function syncBowl() {
+      var b = S.bowl;
+      if (!b) {
+        if (bowlGroup.visible) { bowlGroup.visible = false; workMesh.visible = capA.visible = capB.visible = true; faceplate.visible = bowlChuck.visible = false; }
+        return;
+      }
+      workMesh.visible = capA.visible = capB.visible = false; bowlGroup.visible = true;
+      var n = b.cfg.SEG, pose = bowlPose(b);
+      if (bowlFor !== b) {
+        if (bowlMesh) { bowlGroup.remove(bowlMesh); bowlGeo.dispose(); }
+        var pts = [];
+        for (var k = 0; k < n + 2; k++) pts.push(new THREE.Vector2(0.5, k));
+        bowlGeo = new THREE.LatheGeometry(pts, RADIAL);
+        bowlGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+        bowlMesh = new THREE.Mesh(bowlGeo, bowlMat); bowlMesh.castShadow = true; bowlMesh.receiveShadow = true;
+        bowlGroup.add(bowlMesh);
+        bowlFor = b; bowlSeen = -1;
+      }
+      faceplate.visible = pose.flip; bowlChuck.visible = !pose.flip;
+      bowlGroup.position.y = bowlX0() + bowlLen() / 2;    // local +Y is world +X (spinGroup)
+      bowlGroup.scale.set(BOWL_K, BOWL_K * pose.squash, BOWL_K);
+      if (b.version === bowlSeen && pose.flip === bowlFlipSeen) return;
+      bowlSeen = b.version; bowlFlipSeen = pose.flip;
+      var pos = bowlGeo.attributes.position.array, m = n + 2, L2 = BC.LEN / 2;
+      for (var v = 0; v <= RADIAL; v++) {
+        var sn = sinT[v], cs = cosT[v], base = v * m * 3;
+        for (var q = 0; q < m; q++) {
+          // points run left to right on screen; the ends close onto the axis
+          var f = q === 0 ? 0 : q === m - 1 ? 1 : (q - 1) / (n - 1), i = pose.flip ? n - 1 - Math.round(f * (n - 1)) : Math.round(f * (n - 1));
+          var rr = q === 0 || q === m - 1 ? 0.001 : b.outer[i], o = base + q * 3;
+          pos[o] = rr * sn; pos[o + 1] = (f - 0.5) * BC.LEN; pos[o + 2] = rr * cs;
+        }
+      }
+      bowlGeo.attributes.position.needsUpdate = true;
+      bowlGeo.computeVertexNormals();
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     /* ---------------- the chisel ---------------- */
     var chisel = new THREE.Group();
     chisel.scale.setScalar(1.22);
@@ -6045,7 +6107,9 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     var chiselPos = new THREE.Vector3(0.5, CENTER_Y - R0 - 0.35, 1.6);
     var chiselTarget = new THREE.Vector3(), handDir = new THREE.Vector3();
     var YAXIS = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion();
-    function axialX(t) { return -LOG_LEN / 2 + t * LOG_LEN; }
+    function axialX(t) { return S.bowl && BC ? bowlX0() + t * bowlLen() : -LOG_LEN / 2 + t * LOG_LEN; }
+    /* The wood's radius under a screen position t, in world units (a bowl is drawn at BOWL_K). */
+    function surfaceR(t) { return S.bowl && S.bowlOuterAt ? S.bowlOuterAt(t) * BOWL_K : work.sample(t); }
     function poseChisel(dt) {
       var tool = S.tool;
       if (tool.mode === "rest") {
@@ -6053,7 +6117,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       } else {
         // Contact: the tip sits on the wood at the bottom of the cut, so it
         // stays visible and rides down as the cut deepens. Hover: just off it.
-        var rr = tool.r + tool.lift;
+        var rr = tool.r * (S.bowl ? BOWL_K : 1) + tool.lift;
         // the spray bottle stands off the wood; the chisel and brush touch it
         if (S.mode === "finish") rr += 0.5;
         chiselTarget.set(axialX(tool.t), CENTER_Y + CONTACT_N.y * rr, CONTACT_N.z * rr + (tool.mode === "hover" ? 0.25 : 0));
@@ -6081,8 +6145,9 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       // Measure along the contact line on the front of the blank, where the
       // tip actually touches, so the chisel lands under the finger end to end.
       var cy = CENTER_Y + CONTACT_N.y * R0, cz = CONTACT_N.z * R0;
-      var a = project(-LOG_LEN / 2, cy, cz), b = project(LOG_LEN / 2, cy, cz);
-      var ax = project(0, CENTER_Y, 0), top = project(0, CENTER_Y + R0, 0);
+      var x0 = axialX(0), x1 = axialX(1), xm = (x0 + x1) / 2;
+      var a = project(x0, cy, cz), b = project(x1, cy, cz);
+      var ax = project(xm, CENTER_Y, 0), top = project(xm, CENTER_Y + R0, 0);
       lay.left = a.x; lay.right = b.x; lay.cy = ax.y; lay.rPx = Math.max(20, ax.y - top.y);
     }
     function resize() {
@@ -6090,13 +6155,14 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       if (!w || !h) return;
       renderer.setSize(w, h);
       camera.aspect = w / h;
-      var halfW = LOG_LEN / 2 + 1.15;
+      // a bowl sits at the headstock end: frame that end, a little closer
+      var camX = S.bowl && BC ? bowlX0() + bowlLen() / 2 + 0.35 : 0, halfW = S.bowl && BC ? bowlLen() / 2 + 1.55 : LOG_LEN / 2 + 1.15;
       var vfov = camera.fov * Math.PI / 180;
       var hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
       var dist = Math.max(halfW / Math.tan(hfov / 2), 3.4 / Math.tan(vfov / 2)) * 1.04;
-      camera.position.set(0, CENTER_Y + 1.15, dist);
+      camera.position.set(camX, CENTER_Y + 1.15, dist);
       camBase.copy(camera.position);
-      camera.lookAt(0, CENTER_Y - 0.12, 0);
+      camera.lookAt(camX, CENTER_Y - 0.12, 0);
       camera.updateProjectionMatrix();
       hangFixture();
       computeLayout();
@@ -6127,7 +6193,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       }
     }
 
-    var frameN = 0;
+    var frameN = 0, layoutKey = "spindle";
     var view = {
       kind: "3d",
       canvas: renderer.domElement,
@@ -6136,14 +6202,14 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       show: function () { renderer.domElement.style.display = "block"; glVerified = false; glBadFrames = 0; resize(); },
       hide: function () { renderer.domElement.style.display = "none"; },
       onCut: function (amount) {
-        var t = S.tool.t, r = work.sample(t);
+        var t = S.tool.t, r = surfaceR(t);
         contactPoint.set(axialX(t), CENTER_Y + CONTACT_N.y * r, CONTACT_N.z * r);
         spawnChips(contactPoint, amount);
         if (Math.random() < 0.6) spawnDust(contactPoint, 2);
       },
       /* Sanding at t: fine dust, as much as pressure x how much rougher than the grit's floor it still is. */
       onSand: function (t, pr, rough, dt) {
-        var r = work.sample(t);
+        var r = surfaceR(t);
         contactPoint.set(axialX(t), CENTER_Y + CONTACT_N.y * r, CONTACT_N.z * r);
         spawnSandDust(contactPoint, Math.floor(pr * rough * dt * 1400 + Math.random()));
       },
@@ -6172,6 +6238,9 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
         showTip();
         showTool();
         syncWork();
+        syncBowl();
+        var lk = S.bowl ? "bowl-" + S.bowl.phase : "spindle";
+        if (lk !== layoutKey) { layoutKey = lk; resize(); }
         syncPaint(false);
         // the lamp lights up for the finish and sweeps end to end so the gloss catches it
         lampOn += ((S.mode === "finish" ? 1 : 0) - lampOn) * Math.min(1, dt * 5);
@@ -6246,6 +6315,13 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
 
     function layout() {
       var w = stage.clientWidth || 300, h = stage.clientHeight || 300;
+      if (S.bowl) {   // a bowl: short and wide, near the headstock. rPx is the bowl blank's radius here
+        // the headstock takes about 1.25 radii on the left, the bowl 2, and room for the tailstock after
+        var bc = S.bowl.cfg, bR = Math.max(24, Math.min(h * 0.29, w * 0.27)), bLen = bR * bc.LEN / bc.R0;
+        var bl = Math.max(bR * 1.25, (w - (bR * 1.6 + bLen)) / 2 + bR * 1.25);
+        lay = { left: bl, right: bl + bLen, cy: h * 0.44, rPx: bR, w: w, h: h, len: bLen, bowl: true };
+        return lay;
+      }
       var len = Math.min(w * 0.88, h * 2.1);
       var rPx = Math.max(18, Math.min(h * 0.17, len * 0.15));
       lay = { left: w / 2 - len / 2, right: w / 2 + len / 2, cy: h * 0.42, rPx: rPx, w: w, h: h, len: len };
@@ -6260,7 +6336,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     function tipXY() {
       var Lp = lay, tool = S.tool;
       if (tool.mode === "rest") return { x: Lp.right - Lp.len * 0.2, y: Lp.cy + Lp.rPx * 1.45 };
-      return { x: Lp.left + tool.t * Lp.len, y: Lp.cy + ((tool.r + tool.lift) / R0) * Lp.rPx * 0.96 };
+      return { x: Lp.left + tool.t * Lp.len, y: Lp.cy + ((tool.r + tool.lift) / (S.bowl ? S.bowl.cfg.R0 : R0)) * Lp.rPx * 0.96 };
     }
 
     function onCut(amount) {
@@ -6549,15 +6625,20 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       g.fillRect(Lp.right + len * 0.04 - rPx * 0.55, bedY + rPx * 0.32, rPx * 0.55, floorY - bedY);
 
       // headstock (left) + tailstock (right), behind the blank
+      var hs = S.bowl ? 0.62 : 1, hx = Lp.left - (S.bowl ? rPx * 0.16 : 0);   // a bowl's rPx is its own radius; the faceplate or chuck sits between
       g.fillStyle = "#46524c";
-      g.fillRect(Lp.left - rPx * 1.6, cy - rPx * 1.5, rPx * 1.55, bedY - (cy - rPx * 1.5));
+      g.fillRect(hx - rPx * 1.6 * hs, cy - rPx * 1.5 * hs, rPx * 1.55 * hs, bedY - (cy - rPx * 1.5 * hs));
       g.fillStyle = "#39423e";
-      g.fillRect(Lp.left - rPx * 1.72, cy - rPx * 1.72, rPx * 1.8, rPx * 0.3);
+      g.fillRect(hx - rPx * 1.72 * hs, cy - rPx * 1.72 * hs, rPx * 1.8 * hs, rPx * 0.3 * hs);
+      var tailX = S.bowl ? (S.bowl.phase === "inside" ? Math.min(w - rPx * 0.8, Lp.right + rPx * 1.3) : Lp.right + rPx * 0.35) : Lp.right;
+      var tailS = S.bowl ? 0.55 : 1;   // a bowl's rPx is the bowl's radius: draw the tailstock at its usual size
       g.fillStyle = "#46524c";
-      g.fillRect(Lp.right + rPx * 0.1, cy - rPx * 1.3, rPx * 1.45, bedY - (cy - rPx * 1.3));
+      g.fillRect(tailX + rPx * 0.1 * tailS, cy - rPx * 1.3 * tailS, rPx * 1.45 * tailS, bedY - (cy - rPx * 1.3 * tailS));
       g.fillStyle = "#39423e";
-      g.fillRect(Lp.right - rPx * 0.02, cy - rPx * 1.52, rPx * 1.66, rPx * 0.3);
+      g.fillRect(tailX - rPx * 0.02 * tailS, cy - rPx * 1.52 * tailS, rPx * 1.66 * tailS, rPx * 0.3 * tailS);
 
+      if (S.bowl) drawBowl(Lp, cy, rPx, len, bedY);
+      else {
       // the blank: silhouette from the live radius profile
       g.beginPath();
       for (i = 0; i < SEG; i++) {
@@ -6630,6 +6711,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       g.moveTo(Lp.right + rPx * 0.55, cy - rPx * 0.16); g.lineTo(Lp.right - 2, cy);
       g.lineTo(Lp.right + rPx * 0.55, cy + rPx * 0.16);
       g.closePath(); g.fill();
+      }
 
       // tool rest bar in front of the blank
       g.fillStyle = "#c8cfd4";
@@ -6668,6 +6750,56 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
         g.fillStyle = "rgba(230,193,132," + Math.min(1, c.life * 2.4) + ")";
         g.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2);
         g.restore();
+      }
+    }
+
+    /* A bowl, side on: the outside from the live profile, the rim at the headstock on the face
+       mount (with the tailstock's centre in the foot), or the foot in the chuck after REMOUNT.
+       For the first half second after REMOUNT it flips end over end, squashing through edge on. */
+    function drawBowl(Lp, cy, rPx, len, bedY) {
+      var b = S.bowl, n = b.cfg.SEG, R = b.cfg.R0, o = b.outer;
+      var a = Math.min(1, Math.max(0, S.remountT / 0.5)), anim = b.phase === "inside" && a < 1;
+      var flip = b.phase === "outside" || (anim && a < 0.5), squash = anim ? Math.max(0.04, Math.abs(Math.cos(Math.PI * a))) : 1;
+      var xc = Lp.left + len / 2;
+      function X(i) { var t = i / (n - 1), f = flip ? 1 - t : t; return xc + (Lp.left + f * len - xc) * squash; }
+      g.beginPath();
+      for (var i = 0; i < n; i++) { var y = cy - (o[i] / R) * rPx; if (i === 0) g.moveTo(X(i), y); else g.lineTo(X(i), y); }
+      for (var j = n - 1; j >= 0; j--) g.lineTo(X(j), cy + (o[j] / R) * rPx);
+      g.closePath();
+      var wg = g.createLinearGradient(0, cy - rPx, 0, cy + rPx);
+      wg.addColorStop(0, "#77512a"); wg.addColorStop(0.28, "#c08d4f");
+      wg.addColorStop(0.46, "#eec288"); wg.addColorStop(0.62, "#caa066");
+      wg.addColorStop(0.85, "#8a5c2c"); wg.addColorStop(1, "#5d3c1d");
+      g.fillStyle = wg; g.fill();
+      g.save(); g.clip();
+      var phase = ((S.spinAngle * 0.3) % (Math.PI * 2)) / (Math.PI * 2), spacing = rPx * 0.3, off = phase * spacing * 2;
+      for (var k = 0; k < 10; k++) {   // grain streaks scrolling round = the spin
+        var gy = cy - rPx - spacing + k * spacing + (off % spacing);
+        if (gy > cy + rPx) continue;
+        g.strokeStyle = k % 2 ? "rgba(105,62,26,0.20)" : "rgba(238,196,138,0.13)";
+        g.lineWidth = 1 + (k % 3) * 0.7;
+        g.beginPath(); g.moveTo(Lp.left - 4, gy); g.bezierCurveTo(xc - len * 0.2, gy + 2.5, xc + len * 0.2, gy - 2.5, Lp.right + 4, gy + 1); g.stroke();
+      }
+      g.restore();
+      g.strokeStyle = "rgba(40,24,10,0.55)"; g.lineWidth = 1.2; g.stroke();
+      // end grain on both ends
+      g.fillStyle = "#dcb57e";
+      var rimI = n - 1, footI = 0;
+      [rimI, footI].forEach(function (ei) { g.beginPath(); g.ellipse(X(ei), cy, Math.max(1, 5 * squash), (o[ei] / R) * rPx, 0, 0, Math.PI * 2); g.fill(); });
+      // what holds it: a faceplate on the rim, or the chuck's jaws round the foot
+      g.fillStyle = "#2c3234";
+      if (flip) {
+        var fx = X(rimI);
+        g.fillRect(fx - rPx * 0.16, cy - rPx * 0.92, rPx * 0.16, rPx * 1.84);
+        g.fillStyle = "#99a1a6";   // the tailstock's centre in the foot
+        var tx = X(footI);
+        g.beginPath(); g.moveTo(tx + rPx * 0.32, cy - rPx * 0.09); g.lineTo(tx - 1, cy); g.lineTo(tx + rPx * 0.32, cy + rPx * 0.09); g.closePath(); g.fill();
+      } else {
+        var cx = X(footI), jaw = (o[footI] / R) * rPx * 1.12;
+        g.fillRect(cx - rPx * 0.42, cy - jaw, rPx * 0.46, jaw * 2);
+        g.fillStyle = "#4a5357";
+        g.fillRect(cx - rPx * 0.06, cy - jaw * 1.04, rPx * 0.14, jaw * 0.5);
+        g.fillRect(cx - rPx * 0.06, cy + jaw * 0.54, rPx * 0.14, jaw * 0.5);
       }
     }
 
@@ -8792,6 +8924,8 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       shake: 0,
       catchCooldown: 0,
       everCut: false,
+      bowl: null,                       // a bowl on the lathe (bowl.js), or null for a spindle
+      remountT: 9,                      // seconds since REMOUNT (the views play the flip for the first half second)
       reduceMotion: !!(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches),
       pointer: { active: false, hover: false, id: null, x: 0, y: 0, t: 0.5 },
       // what the views draw: rest (parked), hover (mouse over, just off the wood), contact (on the wood)
@@ -8845,6 +8979,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       setPointerXY(e);
       S.pressure.down(p.y, now());
       S.work.endPass();
+      if (S.bowl) S.bowl.endPass();
       e.preventDefault();
     });
     stage.addEventListener("pointermove", function (e) {
@@ -8869,6 +9004,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       if (e.pointerType !== "mouse") p.hover = false;
       S.pressure.up();
       S.work.endPass();
+      if (S.bowl) S.bowl.endPass();
       S.hapticCut = 0; Hap.stop();
     }
     stage.addEventListener("pointerup", endPointer);
@@ -9147,6 +9283,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     var hintFresh = "<b>Fresh from the saw.</b> Touch below the log, then nudge up to push the chisel in.<br />Slow and steady cuts deep. Whip across fast and you only score the surface.";
     function mount(blank, stock) {
       S.empty = false;
+      S.bowl = null; syncBowlUI();
       if (pickEl) pickEl.hidden = true;
       if (blank) S.work.load(blank); else S.work.reset();
       setStock(stock || null);
@@ -9159,6 +9296,53 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       drawProfile(); drawSpec(); updateSpecInfo();
     }
     L.mountBlank = mount;     // the harvest hands its blank over through this
+
+    /* ---------------- bowls (bowl.js; issue #52) ----------------
+       A bowl is turned in two stages: the outside, held by its face with the rim
+       at the headstock (screen left) and the foot toward the tailstock; then
+       REMOUNT flips it onto the chuck by its foot, rim to the right, to hollow.
+       The pointer's t is a screen fraction, left to right; bowl.js counts from
+       the foot, so on the face mount the two run opposite ways. */
+    var remountBtn = document.getElementById("remountBtn");
+    function bowlT(t) { return S.bowl && S.bowl.phase === "outside" ? 1 - t : t; }
+    /* The bowl's outside radius under a screen position t (world units). */
+    function bowlOuterAt(t) {
+      var b = S.bowl, n = b.cfg.SEG, x = Math.min(1, Math.max(0, bowlT(t))) * (n - 1), i = Math.min(n - 2, Math.floor(x)), f = x - i;
+      return b.outer[i] * (1 - f) + b.outer[i + 1] * f;
+    }
+    function syncBowlUI() {
+      var hide = !(S.bowl && S.bowl.phase === "outside");
+      if (!remountBtn || remountBtn.hidden === hide) return;
+      remountBtn.hidden = hide;
+      // the footer may have changed height. Only then: a resize rebuilds the 3D decorations, so one on
+      // every mount would lose a cat still loading. (The views re-frame for a bowl on their own.)
+      root.dispatchEvent(new Event("resize"));
+    }
+    /* A practice bowl blank on the face mount. (Bowl orders and blanks from the shed are part 4.) */
+    function mountBowl() {
+      mount(null);
+      S.bowl = new L.Bowl.Bowl();
+      S.remountT = 9;
+      if (S.mode !== "cut") setMode("cut");
+      hint.innerHTML = "<b>A bowl blank.</b> Shape the outside first: touch below it, then nudge up. Then REMOUNT it to hollow the inside.";
+      syncBowlUI();
+      drawProfile();
+    }
+    /* REMOUNT: the bowl comes off the face mount and goes onto the chuck by its foot, with a clunk. */
+    function remountBowl() {
+      if (!S.bowl || !S.bowl.remount()) return false;
+      S.remountT = 0;
+      S.pointer.active = false; S.pointer.id = null; S.pressure.up();
+      audio.init(); audio.clunk();
+      S.shake = Math.max(S.shake, 0.5);
+      Hap.pulse("done");
+      hint.innerHTML = "<b>On the chuck.</b> The open face is toward the tailstock. Hollowing comes in the next update.";
+      hint.classList.remove("gone");
+      syncBowlUI();
+      drawProfile();
+      return true;
+    }
+    if (remountBtn) remountBtn.addEventListener("click", function () { remountBowl(); });
     /* ---------------- UNDO: one layer, and only after asking ----------------
        Each mode undoes its own layer and what lies on top of it, never what is
        under it: FINISH takes off the sheen; PAINT the paint and the sheen; CUT
@@ -9185,7 +9369,10 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     function undoLayer(mode) {
       if (mode === "finish") S.coat.clearFinish();
       else if (mode === "paint") S.coat.clearPaint();
-      else if (mode === "cut") {
+      else if (mode === "cut" && S.bowl) {
+        S.bowl.reset(); S.remountT = 9; syncBowlUI();
+        toast("A fresh bowl blank. Start the outside over.");
+      } else if (mode === "cut") {
         var st = S.stock;
         if (!st || !mountStock(st)) mount(null);
         toast("Fresh wood. Start the piece over.");
@@ -9307,6 +9494,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     /* Take everything off: the lathe waits, empty, for the next piece of wood. */
     function clearLathe() {
       S.empty = true;
+      S.bowl = null; syncBowlUI();
       S.work.reset(); S.coat.reset();
       setStock(null);
       S.pointer.active = false; S.pointer.id = null; S.pressure.up();
@@ -9330,6 +9518,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
        turned piece goes in, with everything a commission needs to grade it. */
     function finishPiece() {
       var sh = shared();
+      if (S.bowl) { toast("Bowls can't be kept yet. Bowl orders come in a later update."); return null; }
       if (!S.stock || !sh) { toast("Practice piece. Mount a log or blank from the shed to keep what you turn."); return null; }
       var shape = L.shapeName(S.work);
       if (shape === "Blank") { toast("Turn it first. Nothing has been cut yet."); return null; }
@@ -9372,6 +9561,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     var PITCH = { cut: 1, paint: 0.42, finish: 2.6 };   // brush swish is soft and low, the spray a high hiss
     function setMode(m) {
       if (!panels[m]) return;
+      if (S.bowl && m !== "cut") { toast("Painting and finishing bowls come in a later update."); return; }
       if (m !== S.mode) Hap.stop();
       S.mode = m;
       S.pressure.catches = m === "cut" && !sanding();
@@ -9611,7 +9801,12 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       if (!w) return;
       var dpr = Math.min(root.devicePixelRatio || 1, 2);
       if (profCanvas.width !== Math.round(w * dpr)) { profCanvas.width = Math.round(w * dpr); profCanvas.height = Math.round(h * dpr); }
-      var g = profCtx, r = S.work.radius, n = r.length;
+      var g = profCtx, r = S.work.radius, n = r.length, R0p = C.R0;
+      if (S.bowl) {   // the bowl's outside, as the screen shows it (rim on the left until REMOUNT)
+        var bo = S.bowl.outer, bn = bo.length, flip = S.bowl.phase === "outside";
+        r = new Float32Array(bn); for (var bi = 0; bi < bn; bi++) r[bi] = bo[flip ? bn - 1 - bi : bi];
+        n = bn; R0p = S.bowl.cfg.R0;
+      }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
       var mid = h / 2, pad = 26, iw = w - pad * 2;
@@ -9619,15 +9814,15 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       g.beginPath(); g.moveTo(pad - 8, mid); g.lineTo(w - pad + 8, mid); g.stroke(); g.setLineDash([]);
       g.beginPath();
       for (var i = 0; i < n; i++) {
-        var x = pad + (i / (n - 1)) * iw, y = mid - (r[i] / C.R0) * (mid - 3);
+        var x = pad + (i / (n - 1)) * iw, y = mid - (r[i] / R0p) * (mid - 3);
         if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
       }
-      for (var j = n - 1; j >= 0; j--) g.lineTo(pad + (j / (n - 1)) * iw, mid + (r[j] / C.R0) * (mid - 3));
+      for (var j = n - 1; j >= 0; j--) g.lineTo(pad + (j / (n - 1)) * iw, mid + (r[j] / R0p) * (mid - 3));
       g.closePath();
       var grad = g.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, "#d9ab6d"); grad.addColorStop(0.5, "#c99a5e"); grad.addColorStop(1, "#a97a42");
       g.fillStyle = grad; g.fill();
-      if (S.coat.coverage() > 0.001) {   // the paint, seen edge on
+      if (!S.bowl && S.coat.coverage() > 0.001) {   // the paint, seen edge on
         g.save(); g.clip();
         var wood = P.CFG.WOOD_RGB, pc = [0, 0, 0], sw = iw / (n - 1) + 1;
         for (var q = 0; q < n; q++) {
@@ -9640,7 +9835,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
         g.restore();
       }
       g.strokeStyle = "rgba(70,45,20,0.6)"; g.lineWidth = 1; g.stroke();
-      if (S.target) {                   // the commission's shape, to turn down to
+      if (S.target && !S.bowl) {        // the commission's shape, to turn down to
         var tg = S.target;
         g.save(); g.setLineDash([4, 3]); g.strokeStyle = "#fff1c8"; g.lineWidth = 1.4;
         for (var sgn = -1; sgn <= 1; sgn += 2) {
@@ -9659,10 +9854,21 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
         g.beginPath(); g.moveTo(cx, 2); g.lineTo(cx, h - 2); g.stroke();
       }
     }
+    /* The stats for a bowl: wood off (outside and hollow), cut depth under the tool, where it is at. */
+    function bowlStats() {
+      var b = S.bowl, n = b.cfg.SEG, v0 = 0, v = 0;
+      for (var i = 0; i < n; i++) { v0 += b.startOuter[i] * b.startOuter[i]; v += b.outer[i] * b.outer[i] - b.inner[i] * b.inner[i]; }
+      var pct = v0 > 0 ? Math.max(0, 1 - v / v0) * 100 : 0;
+      statRemoved.innerHTML = pct.toFixed(pct < 10 ? 1 : 0) + "<small>%</small>";
+      var k = S.lastT >= 0 ? Math.round(Math.min(1, Math.max(0, bowlT(S.lastT))) * (n - 1)) : -1;
+      statDepth.innerHTML = (k >= 0 ? (b.startOuter[k] - b.outer[k]) * b.cfg.MM_PER_UNIT : 0).toFixed(1) + "<small> mm</small>";
+      statShape.textContent = b.phase === "outside" ? (pct < 0.4 ? "Bowl blank" : "Bowl, outside") : "Bowl, on the chuck";
+    }
     var statTick = 0;
     function updateStats(dt) {
       statTick += dt;
       if (statTick < 0.12) return; statTick = 0;
+      if (S.bowl) { bowlStats(); drawProfile(); return; }
       var pct = S.work.removedFraction() * 100;
       statRemoved.innerHTML = pct.toFixed(pct < 10 ? 1 : 0) + "<small>%</small>";
       if (sanding()) {
@@ -9723,9 +9929,33 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
 
         var p = S.pointer, pr = S.pressure.update(dt), hapCut = 0, hapSand = 0, hapSanding = false;
         simMs += dt * 1000;
+        S.remountT += dt;
         if (p.active) {
           S.lastT = p.t;
-          if (sanding()) {
+          if (S.bowl && S.mode === "cut") {
+            // a bowl: the outside, until REMOUNT (hollowing is part 3 of issue #52)
+            var tb = bowlT(p.t), bw = S.bowl;
+            if (bw.phase === "outside" && sanding()) {
+              var roughB = bw.roughOut[Math.round(tb * (bw.cfg.SEG - 1))];
+              bw.sand("out", tb, pr, dt, S.grit, S.rpm);
+              if (pr > 0.02) {
+                var floorB = (S.grit && S.grit.floor) || L.GRIT_80.floor, dustB = Math.max(0, roughB - 0.9 * floorB);
+                S.sandLevel = Math.max(S.sandLevel, pr * (0.35 + 0.65 * Math.min(1, S.rpm / 1800)) * (0.35 + 0.65 * roughB));
+                if (view.onSand) view.onSand(p.t, pr, dustB, dt);
+                hapSand = Math.min(1, dustB / Math.max(0.05, 1 - 0.9 * floorB)); hapSanding = true;
+              }
+            } else if (bw.phase === "outside") {
+              var removedB = bw.cutOutside(tb, pr, "bowlgouge", dt, S.rpm) * CHIP_SCALE;
+              if (removedB > 0.00001) {
+                hapCut = drive(pr);
+                S.hapticCut += (hapCut - S.hapticCut) * Math.min(1, dt * HAPTIC_EASE);
+                hapCut = Math.max(Hap.CFG.MIN_LEVEL, S.hapticCut);
+                S.cutIntensity = Math.min(1, S.cutIntensity + removedB * 900);
+                view.onCut(removedB);
+                if (!S.everCut) { S.everCut = true; used.cut = true; hint.classList.add("gone"); }
+              }
+            }
+          } else if (sanding()) {
             var roughHere = 1 - S.work.smoothAt(p.t);
             S.work.sand(p.t, pr, dt, S.grit, S.rpm);
             if (pr > 0.02) {
@@ -9769,8 +9999,8 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
         if (hapSanding) Hap.sand(hapSand);
         else { S.hapticSand = -1; if (!hapCut) S.hapticCut = 0; Hap.cut(hapCut); }   // no wood off this frame: nothing
         var tool = S.tool;
-        if (p.active) { tool.mode = "contact"; tool.t = p.t; tool.r = S.work.sample(p.t); tool.lift = 0; }
-        else if (p.hover) { tool.mode = "hover"; tool.t = p.t; tool.r = S.work.sample(p.t); tool.lift = 0.12; }
+        if (p.active) { tool.mode = "contact"; tool.t = p.t; tool.r = S.bowl ? bowlOuterAt(p.t) : S.work.sample(p.t); tool.lift = 0; }
+        else if (p.hover) { tool.mode = "hover"; tool.t = p.t; tool.r = S.bowl ? bowlOuterAt(p.t) : S.work.sample(p.t); tool.lift = 0.12; }
         else tool.mode = "rest";
 
         audio.update(S.mode === "cut" ? S.cutIntensity : S.flow, p.active ? 1 : 0, S.rpm);
@@ -9783,13 +10013,15 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
     syncOrder();
     applyUpgrades();
     clearLathe();      // nothing is loaded on its own: the player picks what to turn
+    if (/[?&]bowl\b/.test(location.search)) mountBowl();   // a practice bowl blank, to try bowls before their orders exist
     S.sanding = sanding;
     S.smoothHere = function () { return S.lastT >= 0 ? S.work.smoothAt(S.lastT) : 0; };
     S.syncOrder = syncOrder; S.takeOrder = takeOrder; S.practiseOrder = practiseOrder; S.setTip = setTip; S.applyUpgrades = applyUpgrades;
     S.setSpec = setSpec; S.setMode = setMode; S.setColor = setColor; S.setBrush = setBrush;
     S.match = function () { return P.matchSpec(S.spec, S.coat); };
     S.undoLayer = undoLayer; S.openUndo = openUndo;
-    S.mountStock = mountStock; S.finishPiece = finishPiece; S.openStock = openStock; S.closeStock = closeStock;
+    S.mountStock = mountStock;
+    S.mountBowl = mountBowl; S.remount = remountBowl; S.bowlOuterAt = bowlOuterAt; S.bowlT = bowlT; L.mountBowl = mountBowl; S.finishPiece = finishPiece; S.openStock = openStock; S.closeStock = closeStock;
     drawProfile();
     requestAnimationFrame(frame);
 
