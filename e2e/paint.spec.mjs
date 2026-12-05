@@ -256,10 +256,15 @@ test.describe("2D view", () => {
   for (const mode of ["paint", "finish"]) {
     test(`${mode === "paint" ? "painting" : "spraying"} shows where on the piece, on the spec strip`, async ({ page }) => {
       await open(page, "2d");
+      // the amber line, anywhere within a few pixels of t: in finish mode it is only 1 px wide, and the
+      // spray's t can sit a pixel or two off where the finger is (one exact pixel made this flaky in CI)
       const markerAt = (t) => page.evaluate((t) => {
-        const c = document.getElementById("specCanvas"), g = c.getContext("2d"), x = Math.round(t * c.width), px = g.getImageData(x, 1, 1, 1).data;
-        return px[0] > 200 && px[1] > 130 && px[1] < 190 && px[2] < 110;   // the amber line
+        const c = document.getElementById("specCanvas"), g = c.getContext("2d"), x0 = Math.round(t * c.width), y = Math.floor(c.height * 0.25);
+        const d = g.getImageData(Math.max(0, x0 - 6), y, 13, 1).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 130 && d[i + 1] < 190 && d[i + 2] < 110) return true;
+        return false;
       }, t);
+      await page.evaluate((s) => window.__lathe.setSpec(s), BANDED);   // crimson and cobalt: no band reads as amber
       await page.click(mode === "paint" ? "#modePaint" : "#modeFinish");
       await tick(page, 0.2);
       const info = await page.evaluate(() => { const S = window.__lathe, l = S.views.current.layout(), r = document.getElementById("stage").getBoundingClientRect();

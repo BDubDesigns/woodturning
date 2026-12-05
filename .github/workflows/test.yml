@@ -1,10 +1,9 @@
 # Runs every test on each pull request and on pushes to master, so a PR shows
 # green or red on GitHub without anyone running the suite by hand.
 #   unit:    the Node model tests (npm test), a few seconds
-#   browser: each old hand-written Playwright suite (tests/e2e*.mjs) in its own job
-#   timings / e2e / record-timings: the @playwright/test specs in e2e/, split across
-#     machines by each test's measured time (qc-kit's e2e-shards, as Empty Your Warchest
-#     does). The old suites move over a few at a time (issue #56).
+#   timings / e2e / record-timings: the @playwright/test browser specs in e2e/, split
+#     across machines by each test's measured time (qc-kit's e2e-shards, as Empty Your
+#     Warchest does).
 # The browser checks drive the game on its test clock (?testclock), so they do
 # not depend on how fast this machine renders; GitHub's runners have no GPU and
 # need none.
@@ -32,41 +31,6 @@ jobs:
           node-version-file: .node-version
       - run: npm test
 
-  browser:
-    runs-on: ubuntu-latest
-    env:
-      ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [e2e-tutorial, e2e-haptics]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      # Only the headless shell the checks launch, and the one library the runner image lacks
-      # (--with-deps also installed fonts and a full Chrome the checks never open).
-      - run: sudo apt-get install -y --no-install-recommends libasound2t64
-      - run: npx playwright install --only-shell chromium
-      # The licensed shop cat lives in a private repo (BDubDesigns/woodturning-assets), read
-      # with the ASSETS_TOKEN secret; the build puts it in scrambled. Never commit it here.
-      - name: Private assets
-        continue-on-error: true   # a bad token means no cat in this build (the decor test says so), not a red PR
-        if: env.ASSETS_TOKEN != ''
-        uses: actions/checkout@v4
-        with:
-          repository: BDubDesigns/woodturning-assets
-          token: ${{ secrets.ASSETS_TOKEN }}
-          path: private-assets
-      - name: Build the single-file game
-        run: node tools/build.mjs
-      - name: Run ${{ matrix.suite }}
-        run: node tests/${{ matrix.suite }}.mjs lathe.html
-
   # Which timings the e2e shards split by: the newest a master run recorded, looked up once so
   # every machine reads the same file. None found: they split by count.
   timings:
@@ -81,8 +45,8 @@ jobs:
         uses: BDubDesigns/qc-kit/actions/find-timings@v0.1.0
 
   # The @playwright/test specs (e2e/), split across machines that run at the same time, one
-  # browser each (playwright.config.mjs), balanced by each test's measured time. Add shards as
-  # more suites move over.
+  # browser each (playwright.config.mjs), balanced by each test's measured time. Four machines
+  # keep the whole run to a few minutes; add one if a shard creeps past five.
   e2e:
     needs: timings
     runs-on: ubuntu-latest
@@ -95,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -116,7 +80,7 @@ jobs:
       - uses: BDubDesigns/qc-kit/actions/download-timings@v0.1.0
         with:
           artifact: ${{ needs.timings.outputs.artifact }}
-      - run: npx playwright test --shard=${{ matrix.shard }}/2
+      - run: npx playwright test --shard=${{ matrix.shard }}/4
         env:
           # qc-kit's reporter splits by these times and records this machine's.
           PW_TIMINGS: e2e-timings/e2e-timings.json
