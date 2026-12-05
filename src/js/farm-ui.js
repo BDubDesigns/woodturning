@@ -358,7 +358,7 @@
     var b = act("NEW LAND", cost + (cost === 1 ? " diamond" : " diamonds") + ", or " + farm.landPrice() + " coins", "", state.wallet.balance("diamonds") >= cost, function () {
       var r = farm.buyLandWithDiamonds();
       if (r.ok) { toast("New land cleared for " + r.cost + (r.cost === 1 ? " diamond." : " diamonds.") + " Plot " + (r.index + 1) + " is ready."); layoutPlots(); select(r.index); }
-      else toast("New land takes " + cost + (cost === 1 ? " diamond" : " diamonds") + ". You have " + state.wallet.balance("diamonds") + ". The mine has more.");
+      else toast("New land takes " + cost + (cost === 1 ? " diamond" : " diamonds") + ". You have " + state.wallet.balance("diamonds") + (G.Platform.mineOpen ? ". The mine has more." : ". Each new rank pays a few."));
     });
     b.setAttribute("data-act", "landdiamonds");
     return b;
@@ -530,7 +530,8 @@
   var progress = G.Progress.createProgress(game, { onChange: persist });
   G.progress = progress;
   root.__farm.progress = progress;
-  var board = G.Commissions.createBoard(game, { state: state, progress: progress, onChange: persist, timersOff: mine.timersOff, paused: tutorial.boardPaused });
+  var board = G.Commissions.createBoard(game, { state: state, progress: progress, onChange: persist, timersOff: mine.timersOff, paused: tutorial.boardPaused,
+    closed: function () { return G.Platform.boardClosed(progress.rankOf().rank); } });
   G.commissions = board;
   root.__farm.board = board;
   /* Arbor Freight, the tool store: made here too, drawn by shop-ui.js, read by the lathe. */

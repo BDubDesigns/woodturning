@@ -340,6 +340,9 @@
      opts.timersOff: () => bool. With the full unlock a new order is posted at once.
      opts.paused: () => bool. While true no order is posted on its own (the
        new-player flow authors its board with postAuthored, then resume()s).
+     opts.closed: () => bool. While true the board takes no new customers at all:
+       no refills, no rushes, no rank introductions (the browser demo past its
+       last rank, platform.js). Orders already on the board can still be done.
      opts.onChange: called after any change worth saving. */
   function createBoard(game, opts) {
     opts = opts || {};
@@ -348,6 +351,7 @@
     var onChange = opts.onChange || function () {};
     var timersOff = opts.timersOff || function () { return false; };
     var paused = opts.paused || function () { return false; };
+    var closed = opts.closed || function () { return false; };
     var state = opts.state || State.createState(game, { onChange: onChange, now: now });
     var progress = opts.progress || Prog.createProgress(game, { onChange: onChange });
     game.commissions = normalizeBoard(game.commissions);
@@ -376,7 +380,7 @@
        the wood that grows quickest, so a new player can take one straight away. */
     function refill() {
       var t = now(), added = [];
-      if (paused()) return added;
+      if (paused() || closed()) return added;
       if (!B.done && !regulars(B.orders).length && !B.history.length && !B.nextAt) {
         added.push(post({ wood: "pine", kind: "rolling_pin", specKind: "dipped" }));
         while (regulars(B.orders).length < CFG.BOARD_SIZE) added.push(post());
@@ -401,7 +405,7 @@
     }
     /* After a pause: fill every empty slot now, then the normal clock takes over. */
     function resume() {
-      if (paused()) return [];
+      if (paused() || closed()) return [];
       var added = [];
       if (B.done || B.history.length) {
         while (regulars(B.orders).length < CFG.BOARD_SIZE) added.push(post());
@@ -412,13 +416,14 @@
     }
     function get(id) { for (var i = 0; i < B.orders.length; i++) if (B.orders[i].id === id) return B.orders[i]; return null; }
     function active() { return B.active ? get(B.active) : null; }
-    function msUntilNext() { return regulars(B.orders).length >= CFG.BOARD_SIZE ? null : Math.max(0, B.nextAt - now()); }
+    function msUntilNext() { return closed() || regulars(B.orders).length >= CFG.BOARD_SIZE ? null : Math.max(0, B.nextAt - now()); }
     /* Free slots on the board (a new customer's introduction takes none). */
-    function emptySlots() { return Math.max(0, CFG.BOARD_SIZE - regulars(B.orders).length); }
+    function emptySlots() { return closed() ? 0 : Math.max(0, CFG.BOARD_SIZE - regulars(B.orders).length); }
     /* A rank was reached: its new customer comes to the door with a first order, even on a full
        board. Once per customer, ever. Returns the order, or null. */
     function introduce(rank) {
       var c = Clients.forRank(rank);
+      if (closed()) return null;   // they wait for the app; introduced there, not used up here
       if (!c || B.introduced.indexOf(c.name) >= 0) return null;
       B.introduced.push(c.name);
       var o = post({ client: c.name, lean: true, intro: true, clients: [c.name] });
@@ -533,6 +538,7 @@
     /* Don't wait for the next order: post one now for RUSH_DIAMONDS diamonds. */
     function rushNext() {
       if (paused()) return { ok: false, reason: "paused" };
+      if (closed()) return { ok: false, reason: "closed" };
       if (regulars(B.orders).length >= CFG.BOARD_SIZE) return { ok: false, reason: "board is full" };
       var paid = state.wallet.spend("diamonds", CFG.RUSH_DIAMONDS);
       if (!paid.ok) return { ok: false, reason: "not enough diamonds", need: CFG.RUSH_DIAMONDS, have: state.wallet.balance("diamonds") };
@@ -545,7 +551,7 @@
     refill();
     return {
       state: B, refill: refill, postAuthored: postAuthored, resume: resume, get: get, active: active, accept: accept, release: release, decline: decline,
-      candidates: candidates, preview: preview, deliver: deliver, msUntilNext: msUntilNext, rushNext: rushNext,
+      candidates: candidates, preview: preview, deliver: deliver, msUntilNext: msUntilNext, rushNext: rushNext, closed: closed,
       grade: gradeFor, targetProfile: targetProfile, payMult: payMult, rewardOf: rewardOf, progress: progress, introduce: introduce, emptySlots: emptySlots,
       ownsBlueprint: ownsBlueprint, buyBlueprint: buyBlueprint, grantBlueprint: grantBlueprint, teaser: teaser, locked: locked
     };

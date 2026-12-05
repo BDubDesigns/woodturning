@@ -89,7 +89,18 @@
     return '<button type="button" class="act primary" data-act="enter-mine"><span class="an">' + (pass ? "BACK TO THE VEIN" : "ENTER THE MINE") + '</span><span class="ad">' + desc + "</span></button>";
   }
 
+  /* The browser demo (platform.js): the mine is a locked door. Web pages can't show the
+     store's rewarded ads, and diamonds earned here would ride the save code into the app. */
+  function renderDoor() {
+    body.innerHTML = '<section class="mine-card door" aria-labelledby="mDoorH"><h2 id="mDoorH">THE MINE</h2>' +
+      "<p><b>The mine is in the app.</b> Crack diamond veins by hand, and feel every swing of the pick.</p>" +
+      "<p class=\"promise\">You don't need diamonds here. They only skip waiting, and every rank you reach pays a few.</p>" +
+      G.Platform.appButton("Your save comes with you") +
+      "</section>";
+  }
+
   function render() {
+    if (!G.Platform.mineOpen) { renderDoor(); return; }
     var free = !mine.needsAd(), un = mine.isUnlocked();
     var h = "";
 
@@ -190,7 +201,7 @@
 
   /* ---------------- actions ---------------- */
   function enterMine() {
-    if (busy) return;
+    if (busy || !G.Platform.mineOpen) return;
     if (mine.hasPass()) { mine.enterMine(true); openScene(false); return; }
     busy = true;
     adProvider.show("get into the mine", function (finished) {
