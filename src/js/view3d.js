@@ -982,7 +982,7 @@
     var bowlMat = new THREE.MeshStandardMaterial({ map: (function () { var t = new THREE.CanvasTexture(woodCanvas); t.colorSpace = THREE.SRGBColorSpace; return t; })(), roughness: 0.8, metalness: 0 });
     var bowlGeo = null, bowlMesh = null, bowlFor = null, bowlSeen = -1, bowlFlipSeen = null;
     var faceplate = cylX(0.78, 0.78, 0.12, castDark, BOWL_X0 + 0.06, CENTER_Y, 0, 30, true); faceplate.visible = false;
-    var chuck = cylX(0.46, 0.5, 0.42, steelDark, BOWL_X0 + 0.2, CENTER_Y, 0, 24, true); chuck.visible = false;
+    var bowlChuck = cylX(0.46, 0.5, 0.42, steelDark, BOWL_X0 + 0.2, CENTER_Y, 0, 24, true); bowlChuck.visible = false;
     function bowlLen() { return BC.LEN * BOWL_K; }
     /* Where the bowl starts along the axis: just past the faceplate, or past the chuck's jaws. */
     function bowlX0() { return BOWL_X0 + (S.bowl && S.bowl.phase === "inside" ? 0.41 : 0.12); }
@@ -994,7 +994,7 @@
     function syncBowl() {
       var b = S.bowl;
       if (!b) {
-        if (bowlGroup.visible) { bowlGroup.visible = false; workMesh.visible = capA.visible = capB.visible = true; faceplate.visible = chuck.visible = false; }
+        if (bowlGroup.visible) { bowlGroup.visible = false; workMesh.visible = capA.visible = capB.visible = true; faceplate.visible = bowlChuck.visible = false; }
         return;
       }
       workMesh.visible = capA.visible = capB.visible = false; bowlGroup.visible = true;
@@ -1009,7 +1009,7 @@
         bowlGroup.add(bowlMesh);
         bowlFor = b; bowlSeen = -1;
       }
-      faceplate.visible = pose.flip; chuck.visible = !pose.flip;
+      faceplate.visible = pose.flip; bowlChuck.visible = !pose.flip;
       bowlGroup.position.y = bowlX0() + bowlLen() / 2;    // local +Y is world +X (spinGroup)
       bowlGroup.scale.set(BOWL_K, BOWL_K * pose.squash, BOWL_K);
       if (b.version === bowlSeen && pose.flip === bowlFlipSeen) return;
