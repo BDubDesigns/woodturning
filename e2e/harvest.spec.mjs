@@ -4,6 +4,10 @@
 // One test per screen size: each step needs the one before it, so they are test.steps.
 import { test, expect, gameUrl } from "./game.mjs";
 
+// The chop reads real swipe speed from event times. Trace recording snapshots the page on every
+// action, which slows each mouse move enough that a quick swipe only rests on the bark. So no trace here.
+test.use({ trace: "off" });
+
 // the game is offline: any request off the page is a bug (reported with the page errors)
 test.beforeEach(async ({ page, errors }) => {
   page.on("request", (r) => { if (!/^(file|data|blob|about):/.test(r.url())) errors.push("network request " + r.url()); });
