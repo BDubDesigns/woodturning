@@ -971,6 +971,64 @@
     capB.rotation.x = Math.PI / 2; capB.position.y = -LOG_LEN / 2 + 0.001;
     spinGroup.add(capA); spinGroup.add(capB);
 
+    /* ---------------- a bowl (bowl.js; issue #52) ----------------
+       Drawn in place of the spindle while S.bowl is set: the outside revolved from the
+       live profile, rim to the headstock on the face mount, then foot in the chuck after
+       REMOUNT. The bed here sits closer to the axis than a real bowl blank's radius, so the
+       bowl is drawn at the size of a spindle blank (BOWL_K world units per bowl unit). */
+    var BC = L.Bowl ? L.Bowl.CFG : null, BOWL_K = BC ? R0 / BC.R0 : 1;
+    var BOWL_X0 = -LOG_LEN / 2;                        // the bowl starts at the headstock's spur
+    var bowlGroup = new THREE.Group(); bowlGroup.visible = false; spinGroup.add(bowlGroup);
+    var bowlMat = new THREE.MeshStandardMaterial({ map: (function () { var t = new THREE.CanvasTexture(woodCanvas); t.colorSpace = THREE.SRGBColorSpace; return t; })(), roughness: 0.8, metalness: 0 });
+    var bowlGeo = null, bowlMesh = null, bowlFor = null, bowlSeen = -1, bowlFlipSeen = null;
+    var faceplate = cylX(0.78, 0.78, 0.12, castDark, BOWL_X0 + 0.06, CENTER_Y, 0, 30, true); faceplate.visible = false;
+    var chuck = cylX(0.46, 0.5, 0.42, steelDark, BOWL_X0 + 0.2, CENTER_Y, 0, 24, true); chuck.visible = false;
+    function bowlLen() { return BC.LEN * BOWL_K; }
+    /* Where the bowl starts along the axis: just past the faceplate, or past the chuck's jaws. */
+    function bowlX0() { return BOWL_X0 + (S.bowl && S.bowl.phase === "inside" ? 0.41 : 0.12); }
+    /* The flip after REMOUNT: which way round it is drawn, and how far through edge-on it is. */
+    function bowlPose(b) {
+      var a = Math.min(1, Math.max(0, S.remountT / 0.5)), anim = b.phase === "inside" && a < 1;
+      return { flip: b.phase === "outside" || (anim && a < 0.5), squash: anim ? Math.max(0.04, Math.abs(Math.cos(Math.PI * a))) : 1 };
+    }
+    function syncBowl() {
+      var b = S.bowl;
+      if (!b) {
+        if (bowlGroup.visible) { bowlGroup.visible = false; workMesh.visible = capA.visible = capB.visible = true; faceplate.visible = chuck.visible = false; }
+        return;
+      }
+      workMesh.visible = capA.visible = capB.visible = false; bowlGroup.visible = true;
+      var n = b.cfg.SEG, pose = bowlPose(b);
+      if (bowlFor !== b) {
+        if (bowlMesh) { bowlGroup.remove(bowlMesh); bowlGeo.dispose(); }
+        var pts = [];
+        for (var k = 0; k < n + 2; k++) pts.push(new THREE.Vector2(0.5, k));
+        bowlGeo = new THREE.LatheGeometry(pts, RADIAL);
+        bowlGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+        bowlMesh = new THREE.Mesh(bowlGeo, bowlMat); bowlMesh.castShadow = true; bowlMesh.receiveShadow = true;
+        bowlGroup.add(bowlMesh);
+        bowlFor = b; bowlSeen = -1;
+      }
+      faceplate.visible = pose.flip; chuck.visible = !pose.flip;
+      bowlGroup.position.y = bowlX0() + bowlLen() / 2;    // local +Y is world +X (spinGroup)
+      bowlGroup.scale.set(BOWL_K, BOWL_K * pose.squash, BOWL_K);
+      if (b.version === bowlSeen && pose.flip === bowlFlipSeen) return;
+      bowlSeen = b.version; bowlFlipSeen = pose.flip;
+      var pos = bowlGeo.attributes.position.array, m = n + 2, L2 = BC.LEN / 2;
+      for (var v = 0; v <= RADIAL; v++) {
+        var sn = sinT[v], cs = cosT[v], base = v * m * 3;
+        for (var q = 0; q < m; q++) {
+          // points run left to right on screen; the ends close onto the axis
+          var f = q === 0 ? 0 : q === m - 1 ? 1 : (q - 1) / (n - 1), i = pose.flip ? n - 1 - Math.round(f * (n - 1)) : Math.round(f * (n - 1));
+          var rr = q === 0 || q === m - 1 ? 0.001 : b.outer[i], o = base + q * 3;
+          pos[o] = rr * sn; pos[o + 1] = (f - 0.5) * BC.LEN; pos[o + 2] = rr * cs;
+        }
+      }
+      bowlGeo.attributes.position.needsUpdate = true;
+      bowlGeo.computeVertexNormals();
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     /* ---------------- the chisel ---------------- */
     var chisel = new THREE.Group();
     chisel.scale.setScalar(1.22);
@@ -1341,7 +1399,9 @@
     var chiselPos = new THREE.Vector3(0.5, CENTER_Y - R0 - 0.35, 1.6);
     var chiselTarget = new THREE.Vector3(), handDir = new THREE.Vector3();
     var YAXIS = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion();
-    function axialX(t) { return -LOG_LEN / 2 + t * LOG_LEN; }
+    function axialX(t) { return S.bowl && BC ? bowlX0() + t * bowlLen() : -LOG_LEN / 2 + t * LOG_LEN; }
+    /* The wood's radius under a screen position t, in world units (a bowl is drawn at BOWL_K). */
+    function surfaceR(t) { return S.bowl && S.bowlOuterAt ? S.bowlOuterAt(t) * BOWL_K : work.sample(t); }
     function poseChisel(dt) {
       var tool = S.tool;
       if (tool.mode === "rest") {
@@ -1349,7 +1409,7 @@
       } else {
         // Contact: the tip sits on the wood at the bottom of the cut, so it
         // stays visible and rides down as the cut deepens. Hover: just off it.
-        var rr = tool.r + tool.lift;
+        var rr = tool.r * (S.bowl ? BOWL_K : 1) + tool.lift;
         // the spray bottle stands off the wood; the chisel and brush touch it
         if (S.mode === "finish") rr += 0.5;
         chiselTarget.set(axialX(tool.t), CENTER_Y + CONTACT_N.y * rr, CONTACT_N.z * rr + (tool.mode === "hover" ? 0.25 : 0));
@@ -1377,8 +1437,9 @@
       // Measure along the contact line on the front of the blank, where the
       // tip actually touches, so the chisel lands under the finger end to end.
       var cy = CENTER_Y + CONTACT_N.y * R0, cz = CONTACT_N.z * R0;
-      var a = project(-LOG_LEN / 2, cy, cz), b = project(LOG_LEN / 2, cy, cz);
-      var ax = project(0, CENTER_Y, 0), top = project(0, CENTER_Y + R0, 0);
+      var x0 = axialX(0), x1 = axialX(1), xm = (x0 + x1) / 2;
+      var a = project(x0, cy, cz), b = project(x1, cy, cz);
+      var ax = project(xm, CENTER_Y, 0), top = project(xm, CENTER_Y + R0, 0);
       lay.left = a.x; lay.right = b.x; lay.cy = ax.y; lay.rPx = Math.max(20, ax.y - top.y);
     }
     function resize() {
@@ -1386,13 +1447,14 @@
       if (!w || !h) return;
       renderer.setSize(w, h);
       camera.aspect = w / h;
-      var halfW = LOG_LEN / 2 + 1.15;
+      // a bowl sits at the headstock end: frame that end, a little closer
+      var camX = S.bowl && BC ? bowlX0() + bowlLen() / 2 + 0.35 : 0, halfW = S.bowl && BC ? bowlLen() / 2 + 1.55 : LOG_LEN / 2 + 1.15;
       var vfov = camera.fov * Math.PI / 180;
       var hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
       var dist = Math.max(halfW / Math.tan(hfov / 2), 3.4 / Math.tan(vfov / 2)) * 1.04;
-      camera.position.set(0, CENTER_Y + 1.15, dist);
+      camera.position.set(camX, CENTER_Y + 1.15, dist);
       camBase.copy(camera.position);
-      camera.lookAt(0, CENTER_Y - 0.12, 0);
+      camera.lookAt(camX, CENTER_Y - 0.12, 0);
       camera.updateProjectionMatrix();
       hangFixture();
       computeLayout();
@@ -1423,7 +1485,7 @@
       }
     }
 
-    var frameN = 0;
+    var frameN = 0, layoutKey = "spindle";
     var view = {
       kind: "3d",
       canvas: renderer.domElement,
@@ -1432,14 +1494,14 @@
       show: function () { renderer.domElement.style.display = "block"; glVerified = false; glBadFrames = 0; resize(); },
       hide: function () { renderer.domElement.style.display = "none"; },
       onCut: function (amount) {
-        var t = S.tool.t, r = work.sample(t);
+        var t = S.tool.t, r = surfaceR(t);
         contactPoint.set(axialX(t), CENTER_Y + CONTACT_N.y * r, CONTACT_N.z * r);
         spawnChips(contactPoint, amount);
         if (Math.random() < 0.6) spawnDust(contactPoint, 2);
       },
       /* Sanding at t: fine dust, as much as pressure x how much rougher than the grit's floor it still is. */
       onSand: function (t, pr, rough, dt) {
-        var r = work.sample(t);
+        var r = surfaceR(t);
         contactPoint.set(axialX(t), CENTER_Y + CONTACT_N.y * r, CONTACT_N.z * r);
         spawnSandDust(contactPoint, Math.floor(pr * rough * dt * 1400 + Math.random()));
       },
@@ -1468,6 +1530,9 @@
         showTip();
         showTool();
         syncWork();
+        syncBowl();
+        var lk = S.bowl ? "bowl-" + S.bowl.phase : "spindle";
+        if (lk !== layoutKey) { layoutKey = lk; resize(); }
         syncPaint(false);
         // the lamp lights up for the finish and sweeps end to end so the gloss catches it
         lampOn += ((S.mode === "finish" ? 1 : 0) - lampOn) * Math.min(1, dt * 5);

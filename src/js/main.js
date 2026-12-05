@@ -62,6 +62,8 @@
       shake: 0,
       catchCooldown: 0,
       everCut: false,
+      bowl: null,                       // a bowl on the lathe (bowl.js), or null for a spindle
+      remountT: 9,                      // seconds since REMOUNT (the views play the flip for the first half second)
       reduceMotion: !!(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches),
       pointer: { active: false, hover: false, id: null, x: 0, y: 0, t: 0.5 },
       // what the views draw: rest (parked), hover (mouse over, just off the wood), contact (on the wood)
@@ -115,6 +117,7 @@
       setPointerXY(e);
       S.pressure.down(p.y, now());
       S.work.endPass();
+      if (S.bowl) S.bowl.endPass();
       e.preventDefault();
     });
     stage.addEventListener("pointermove", function (e) {
@@ -139,6 +142,7 @@
       if (e.pointerType !== "mouse") p.hover = false;
       S.pressure.up();
       S.work.endPass();
+      if (S.bowl) S.bowl.endPass();
       S.hapticCut = 0; Hap.stop();
     }
     stage.addEventListener("pointerup", endPointer);
@@ -417,6 +421,7 @@
     var hintFresh = "<b>Fresh from the saw.</b> Touch below the log, then nudge up to push the chisel in.<br />Slow and steady cuts deep. Whip across fast and you only score the surface.";
     function mount(blank, stock) {
       S.empty = false;
+      S.bowl = null; syncBowlUI();
       if (pickEl) pickEl.hidden = true;
       if (blank) S.work.load(blank); else S.work.reset();
       setStock(stock || null);
@@ -429,6 +434,49 @@
       drawProfile(); drawSpec(); updateSpecInfo();
     }
     L.mountBlank = mount;     // the harvest hands its blank over through this
+
+    /* ---------------- bowls (bowl.js; issue #52) ----------------
+       A bowl is turned in two stages: the outside, held by its face with the rim
+       at the headstock (screen left) and the foot toward the tailstock; then
+       REMOUNT flips it onto the chuck by its foot, rim to the right, to hollow.
+       The pointer's t is a screen fraction, left to right; bowl.js counts from
+       the foot, so on the face mount the two run opposite ways. */
+    var remountBtn = document.getElementById("remountBtn");
+    function bowlT(t) { return S.bowl && S.bowl.phase === "outside" ? 1 - t : t; }
+    /* The bowl's outside radius under a screen position t (world units). */
+    function bowlOuterAt(t) {
+      var b = S.bowl, n = b.cfg.SEG, x = Math.min(1, Math.max(0, bowlT(t))) * (n - 1), i = Math.min(n - 2, Math.floor(x)), f = x - i;
+      return b.outer[i] * (1 - f) + b.outer[i + 1] * f;
+    }
+    function syncBowlUI() {
+      if (remountBtn) remountBtn.hidden = !(S.bowl && S.bowl.phase === "outside");
+      root.dispatchEvent(new Event("resize"));   // the views lay a bowl out differently from a spindle
+    }
+    /* A practice bowl blank on the face mount. (Bowl orders and blanks from the shed are part 4.) */
+    function mountBowl() {
+      mount(null);
+      S.bowl = new L.Bowl.Bowl();
+      S.remountT = 9;
+      if (S.mode !== "cut") setMode("cut");
+      hint.innerHTML = "<b>A bowl blank.</b> Shape the outside first: touch below it, then nudge up. Then REMOUNT it to hollow the inside.";
+      syncBowlUI();
+      drawProfile();
+    }
+    /* REMOUNT: the bowl comes off the face mount and goes onto the chuck by its foot, with a clunk. */
+    function remountBowl() {
+      if (!S.bowl || !S.bowl.remount()) return false;
+      S.remountT = 0;
+      S.pointer.active = false; S.pointer.id = null; S.pressure.up();
+      audio.init(); audio.clunk();
+      S.shake = Math.max(S.shake, 0.5);
+      Hap.pulse("done");
+      hint.innerHTML = "<b>On the chuck.</b> The open face is toward the tailstock. Hollowing comes in the next update.";
+      hint.classList.remove("gone");
+      syncBowlUI();
+      drawProfile();
+      return true;
+    }
+    if (remountBtn) remountBtn.addEventListener("click", function () { remountBowl(); });
     /* ---------------- UNDO: one layer, and only after asking ----------------
        Each mode undoes its own layer and what lies on top of it, never what is
        under it: FINISH takes off the sheen; PAINT the paint and the sheen; CUT
@@ -455,7 +503,10 @@
     function undoLayer(mode) {
       if (mode === "finish") S.coat.clearFinish();
       else if (mode === "paint") S.coat.clearPaint();
-      else if (mode === "cut") {
+      else if (mode === "cut" && S.bowl) {
+        S.bowl.reset(); S.remountT = 9; syncBowlUI();
+        toast("A fresh bowl blank. Start the outside over.");
+      } else if (mode === "cut") {
         var st = S.stock;
         if (!st || !mountStock(st)) mount(null);
         toast("Fresh wood. Start the piece over.");
@@ -577,6 +628,7 @@
     /* Take everything off: the lathe waits, empty, for the next piece of wood. */
     function clearLathe() {
       S.empty = true;
+      S.bowl = null; syncBowlUI();
       S.work.reset(); S.coat.reset();
       setStock(null);
       S.pointer.active = false; S.pointer.id = null; S.pressure.up();
@@ -600,6 +652,7 @@
        turned piece goes in, with everything a commission needs to grade it. */
     function finishPiece() {
       var sh = shared();
+      if (S.bowl) { toast("Bowls can't be kept yet. Bowl orders come in a later update."); return null; }
       if (!S.stock || !sh) { toast("Practice piece. Mount a log or blank from the shed to keep what you turn."); return null; }
       var shape = L.shapeName(S.work);
       if (shape === "Blank") { toast("Turn it first. Nothing has been cut yet."); return null; }
@@ -642,6 +695,7 @@
     var PITCH = { cut: 1, paint: 0.42, finish: 2.6 };   // brush swish is soft and low, the spray a high hiss
     function setMode(m) {
       if (!panels[m]) return;
+      if (S.bowl && m !== "cut") { toast("Painting and finishing bowls come in a later update."); return; }
       if (m !== S.mode) Hap.stop();
       S.mode = m;
       S.pressure.catches = m === "cut" && !sanding();
@@ -881,7 +935,12 @@
       if (!w) return;
       var dpr = Math.min(root.devicePixelRatio || 1, 2);
       if (profCanvas.width !== Math.round(w * dpr)) { profCanvas.width = Math.round(w * dpr); profCanvas.height = Math.round(h * dpr); }
-      var g = profCtx, r = S.work.radius, n = r.length;
+      var g = profCtx, r = S.work.radius, n = r.length, R0p = C.R0;
+      if (S.bowl) {   // the bowl's outside, as the screen shows it (rim on the left until REMOUNT)
+        var bo = S.bowl.outer, bn = bo.length, flip = S.bowl.phase === "outside";
+        r = new Float32Array(bn); for (var bi = 0; bi < bn; bi++) r[bi] = bo[flip ? bn - 1 - bi : bi];
+        n = bn; R0p = S.bowl.cfg.R0;
+      }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
       var mid = h / 2, pad = 26, iw = w - pad * 2;
@@ -889,15 +948,15 @@
       g.beginPath(); g.moveTo(pad - 8, mid); g.lineTo(w - pad + 8, mid); g.stroke(); g.setLineDash([]);
       g.beginPath();
       for (var i = 0; i < n; i++) {
-        var x = pad + (i / (n - 1)) * iw, y = mid - (r[i] / C.R0) * (mid - 3);
+        var x = pad + (i / (n - 1)) * iw, y = mid - (r[i] / R0p) * (mid - 3);
         if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
       }
-      for (var j = n - 1; j >= 0; j--) g.lineTo(pad + (j / (n - 1)) * iw, mid + (r[j] / C.R0) * (mid - 3));
+      for (var j = n - 1; j >= 0; j--) g.lineTo(pad + (j / (n - 1)) * iw, mid + (r[j] / R0p) * (mid - 3));
       g.closePath();
       var grad = g.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, "#d9ab6d"); grad.addColorStop(0.5, "#c99a5e"); grad.addColorStop(1, "#a97a42");
       g.fillStyle = grad; g.fill();
-      if (S.coat.coverage() > 0.001) {   // the paint, seen edge on
+      if (!S.bowl && S.coat.coverage() > 0.001) {   // the paint, seen edge on
         g.save(); g.clip();
         var wood = P.CFG.WOOD_RGB, pc = [0, 0, 0], sw = iw / (n - 1) + 1;
         for (var q = 0; q < n; q++) {
@@ -910,7 +969,7 @@
         g.restore();
       }
       g.strokeStyle = "rgba(70,45,20,0.6)"; g.lineWidth = 1; g.stroke();
-      if (S.target) {                   // the commission's shape, to turn down to
+      if (S.target && !S.bowl) {        // the commission's shape, to turn down to
         var tg = S.target;
         g.save(); g.setLineDash([4, 3]); g.strokeStyle = "#fff1c8"; g.lineWidth = 1.4;
         for (var sgn = -1; sgn <= 1; sgn += 2) {
@@ -929,10 +988,21 @@
         g.beginPath(); g.moveTo(cx, 2); g.lineTo(cx, h - 2); g.stroke();
       }
     }
+    /* The stats for a bowl: wood off (outside and hollow), cut depth under the tool, where it is at. */
+    function bowlStats() {
+      var b = S.bowl, n = b.cfg.SEG, v0 = 0, v = 0;
+      for (var i = 0; i < n; i++) { v0 += b.startOuter[i] * b.startOuter[i]; v += b.outer[i] * b.outer[i] - b.inner[i] * b.inner[i]; }
+      var pct = v0 > 0 ? Math.max(0, 1 - v / v0) * 100 : 0;
+      statRemoved.innerHTML = pct.toFixed(pct < 10 ? 1 : 0) + "<small>%</small>";
+      var k = S.lastT >= 0 ? Math.round(Math.min(1, Math.max(0, bowlT(S.lastT))) * (n - 1)) : -1;
+      statDepth.innerHTML = (k >= 0 ? (b.startOuter[k] - b.outer[k]) * b.cfg.MM_PER_UNIT : 0).toFixed(1) + "<small> mm</small>";
+      statShape.textContent = b.phase === "outside" ? (pct < 0.4 ? "Bowl blank" : "Bowl, outside") : "Bowl, on the chuck";
+    }
     var statTick = 0;
     function updateStats(dt) {
       statTick += dt;
       if (statTick < 0.12) return; statTick = 0;
+      if (S.bowl) { bowlStats(); drawProfile(); return; }
       var pct = S.work.removedFraction() * 100;
       statRemoved.innerHTML = pct.toFixed(pct < 10 ? 1 : 0) + "<small>%</small>";
       if (sanding()) {
@@ -993,9 +1063,33 @@
 
         var p = S.pointer, pr = S.pressure.update(dt), hapCut = 0, hapSand = 0, hapSanding = false;
         simMs += dt * 1000;
+        S.remountT += dt;
         if (p.active) {
           S.lastT = p.t;
-          if (sanding()) {
+          if (S.bowl && S.mode === "cut") {
+            // a bowl: the outside, until REMOUNT (hollowing is part 3 of issue #52)
+            var tb = bowlT(p.t), bw = S.bowl;
+            if (bw.phase === "outside" && sanding()) {
+              var roughB = bw.roughOut[Math.round(tb * (bw.cfg.SEG - 1))];
+              bw.sand("out", tb, pr, dt, S.grit, S.rpm);
+              if (pr > 0.02) {
+                var floorB = (S.grit && S.grit.floor) || L.GRIT_80.floor, dustB = Math.max(0, roughB - 0.9 * floorB);
+                S.sandLevel = Math.max(S.sandLevel, pr * (0.35 + 0.65 * Math.min(1, S.rpm / 1800)) * (0.35 + 0.65 * roughB));
+                if (view.onSand) view.onSand(p.t, pr, dustB, dt);
+                hapSand = Math.min(1, dustB / Math.max(0.05, 1 - 0.9 * floorB)); hapSanding = true;
+              }
+            } else if (bw.phase === "outside") {
+              var removedB = bw.cutOutside(tb, pr, "bowlgouge", dt, S.rpm) * CHIP_SCALE;
+              if (removedB > 0.00001) {
+                hapCut = drive(pr);
+                S.hapticCut += (hapCut - S.hapticCut) * Math.min(1, dt * HAPTIC_EASE);
+                hapCut = Math.max(Hap.CFG.MIN_LEVEL, S.hapticCut);
+                S.cutIntensity = Math.min(1, S.cutIntensity + removedB * 900);
+                view.onCut(removedB);
+                if (!S.everCut) { S.everCut = true; used.cut = true; hint.classList.add("gone"); }
+              }
+            }
+          } else if (sanding()) {
             var roughHere = 1 - S.work.smoothAt(p.t);
             S.work.sand(p.t, pr, dt, S.grit, S.rpm);
             if (pr > 0.02) {
@@ -1039,8 +1133,8 @@
         if (hapSanding) Hap.sand(hapSand);
         else { S.hapticSand = -1; if (!hapCut) S.hapticCut = 0; Hap.cut(hapCut); }   // no wood off this frame: nothing
         var tool = S.tool;
-        if (p.active) { tool.mode = "contact"; tool.t = p.t; tool.r = S.work.sample(p.t); tool.lift = 0; }
-        else if (p.hover) { tool.mode = "hover"; tool.t = p.t; tool.r = S.work.sample(p.t); tool.lift = 0.12; }
+        if (p.active) { tool.mode = "contact"; tool.t = p.t; tool.r = S.bowl ? bowlOuterAt(p.t) : S.work.sample(p.t); tool.lift = 0; }
+        else if (p.hover) { tool.mode = "hover"; tool.t = p.t; tool.r = S.bowl ? bowlOuterAt(p.t) : S.work.sample(p.t); tool.lift = 0.12; }
         else tool.mode = "rest";
 
         audio.update(S.mode === "cut" ? S.cutIntensity : S.flow, p.active ? 1 : 0, S.rpm);
@@ -1053,13 +1147,15 @@
     syncOrder();
     applyUpgrades();
     clearLathe();      // nothing is loaded on its own: the player picks what to turn
+    if (/[?&]bowl\b/.test(location.search)) mountBowl();   // a practice bowl blank, to try bowls before their orders exist
     S.sanding = sanding;
     S.smoothHere = function () { return S.lastT >= 0 ? S.work.smoothAt(S.lastT) : 0; };
     S.syncOrder = syncOrder; S.takeOrder = takeOrder; S.practiseOrder = practiseOrder; S.setTip = setTip; S.applyUpgrades = applyUpgrades;
     S.setSpec = setSpec; S.setMode = setMode; S.setColor = setColor; S.setBrush = setBrush;
     S.match = function () { return P.matchSpec(S.spec, S.coat); };
     S.undoLayer = undoLayer; S.openUndo = openUndo;
-    S.mountStock = mountStock; S.finishPiece = finishPiece; S.openStock = openStock; S.closeStock = closeStock;
+    S.mountStock = mountStock;
+    S.mountBowl = mountBowl; S.remount = remountBowl; S.bowlOuterAt = bowlOuterAt; S.bowlT = bowlT; L.mountBowl = mountBowl; S.finishPiece = finishPiece; S.openStock = openStock; S.closeStock = closeStock;
     drawProfile();
     requestAnimationFrame(frame);
 
