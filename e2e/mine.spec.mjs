@@ -2,22 +2,13 @@
 // Drives the real UI: the ad gate (finish and close early), the mine scene (swipe the vein until it
 // cracks, 5 diamonds), no gems, diamonds buying land, the full unlock removing ads and timers,
 // persistence, and that the free game's core loop is never gated.
-// Served over http (the old script did too), so reloads and storage behave as on the web.
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+// Served over http (the `site` fixture), so reloads and storage behave as on the web.
 import { test, expect } from "./game.mjs";
 
 test.use({ viewport: { width: 420, height: 800 }, trace: "off" });   // swings read real swipe speed; tracing slows every move
 
-let server, url;
-test.beforeAll(async () => {
-  const file = resolve("lathe.html");
-  server = createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(readFileSync(file)); });
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  url = `http://127.0.0.1:${server.address().port}/`;
-});
-test.afterAll(() => new Promise((ok) => server.close(ok)));
+let url;
+test.beforeEach(({ site }) => { url = site; });
 
 const reload = async (page) => { await page.reload(); await page.waitForFunction(() => window.__mine); };
 const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("woodturning.save")));
