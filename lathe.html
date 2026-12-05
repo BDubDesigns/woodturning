@@ -6221,6 +6221,7 @@ body.cel-lift #gradeOverlay { align-items: flex-start; padding-top: calc(var(--n
       /* exposed for tests: which decorations are drawn */
       catWalk: function () { if (cat.parts) { cat.mode = "walk"; cat.t = 0; cat.sinceWalk = 0; } },
       catRoll: function () { if (cat.parts) { cat.mode = "roll"; cat.t = 0; } },   // tests: send the cat on its walk now
+      catTick: function (dt) { if (deco.cat) catPose(dt); },   // tests: the cat's timers and walk, without drawing a frame
       decorShown: function () { return { disco: !!discoBall, spots: deco.spotList.length, radio: !!deco.radio, strings: deco.bulbs.length, cat: !!deco.cat, catModel: !!(cat.parts && cat.parts.model), catClip: cat.parts ? cat.parts.clip : "", catMode: cat.mode, catX: cat.parts ? +cat.parts.x.toFixed(2) : null, picture: !!deco.picture, trophyWall: !!deco.trophies, trophies: deco.trophyN, gold: deco.goldN }; },
       onPaint: function (pr, dt) {
         var t = S.tool.t, r = work.sample(t);
