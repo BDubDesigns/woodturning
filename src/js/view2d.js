@@ -26,6 +26,13 @@
 
     function layout() {
       var w = stage.clientWidth || 300, h = stage.clientHeight || 300;
+      if (S.bowl) {   // a bowl: short and wide, near the headstock. rPx is the bowl blank's radius here
+        // the headstock takes about 1.25 radii on the left, the bowl 2, and room for the tailstock after
+        var bc = S.bowl.cfg, bR = Math.max(24, Math.min(h * 0.29, w * 0.27)), bLen = bR * bc.LEN / bc.R0;
+        var bl = Math.max(bR * 1.25, (w - (bR * 1.6 + bLen)) / 2 + bR * 1.25);
+        lay = { left: bl, right: bl + bLen, cy: h * 0.44, rPx: bR, w: w, h: h, len: bLen, bowl: true };
+        return lay;
+      }
       var len = Math.min(w * 0.88, h * 2.1);
       var rPx = Math.max(18, Math.min(h * 0.17, len * 0.15));
       lay = { left: w / 2 - len / 2, right: w / 2 + len / 2, cy: h * 0.42, rPx: rPx, w: w, h: h, len: len };
@@ -40,7 +47,7 @@
     function tipXY() {
       var Lp = lay, tool = S.tool;
       if (tool.mode === "rest") return { x: Lp.right - Lp.len * 0.2, y: Lp.cy + Lp.rPx * 1.45 };
-      return { x: Lp.left + tool.t * Lp.len, y: Lp.cy + ((tool.r + tool.lift) / R0) * Lp.rPx * 0.96 };
+      return { x: Lp.left + tool.t * Lp.len, y: Lp.cy + ((tool.r + tool.lift) / (S.bowl ? S.bowl.cfg.R0 : R0)) * Lp.rPx * 0.96 };
     }
 
     function onCut(amount) {
@@ -329,15 +336,20 @@
       g.fillRect(Lp.right + len * 0.04 - rPx * 0.55, bedY + rPx * 0.32, rPx * 0.55, floorY - bedY);
 
       // headstock (left) + tailstock (right), behind the blank
+      var hs = S.bowl ? 0.62 : 1, hx = Lp.left - (S.bowl ? rPx * 0.16 : 0);   // a bowl's rPx is its own radius; the faceplate or chuck sits between
       g.fillStyle = "#46524c";
-      g.fillRect(Lp.left - rPx * 1.6, cy - rPx * 1.5, rPx * 1.55, bedY - (cy - rPx * 1.5));
+      g.fillRect(hx - rPx * 1.6 * hs, cy - rPx * 1.5 * hs, rPx * 1.55 * hs, bedY - (cy - rPx * 1.5 * hs));
       g.fillStyle = "#39423e";
-      g.fillRect(Lp.left - rPx * 1.72, cy - rPx * 1.72, rPx * 1.8, rPx * 0.3);
+      g.fillRect(hx - rPx * 1.72 * hs, cy - rPx * 1.72 * hs, rPx * 1.8 * hs, rPx * 0.3 * hs);
+      var tailX = S.bowl ? (S.bowl.phase === "inside" ? Math.min(w - rPx * 0.8, Lp.right + rPx * 1.3) : Lp.right + rPx * 0.35) : Lp.right;
+      var tailS = S.bowl ? 0.55 : 1;   // a bowl's rPx is the bowl's radius: draw the tailstock at its usual size
       g.fillStyle = "#46524c";
-      g.fillRect(Lp.right + rPx * 0.1, cy - rPx * 1.3, rPx * 1.45, bedY - (cy - rPx * 1.3));
+      g.fillRect(tailX + rPx * 0.1 * tailS, cy - rPx * 1.3 * tailS, rPx * 1.45 * tailS, bedY - (cy - rPx * 1.3 * tailS));
       g.fillStyle = "#39423e";
-      g.fillRect(Lp.right - rPx * 0.02, cy - rPx * 1.52, rPx * 1.66, rPx * 0.3);
+      g.fillRect(tailX - rPx * 0.02 * tailS, cy - rPx * 1.52 * tailS, rPx * 1.66 * tailS, rPx * 0.3 * tailS);
 
+      if (S.bowl) drawBowl(Lp, cy, rPx, len, bedY);
+      else {
       // the blank: silhouette from the live radius profile
       g.beginPath();
       for (i = 0; i < SEG; i++) {
@@ -410,6 +422,7 @@
       g.moveTo(Lp.right + rPx * 0.55, cy - rPx * 0.16); g.lineTo(Lp.right - 2, cy);
       g.lineTo(Lp.right + rPx * 0.55, cy + rPx * 0.16);
       g.closePath(); g.fill();
+      }
 
       // tool rest bar in front of the blank
       g.fillStyle = "#c8cfd4";
@@ -448,6 +461,56 @@
         g.fillStyle = "rgba(230,193,132," + Math.min(1, c.life * 2.4) + ")";
         g.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2);
         g.restore();
+      }
+    }
+
+    /* A bowl, side on: the outside from the live profile, the rim at the headstock on the face
+       mount (with the tailstock's centre in the foot), or the foot in the chuck after REMOUNT.
+       For the first half second after REMOUNT it flips end over end, squashing through edge on. */
+    function drawBowl(Lp, cy, rPx, len, bedY) {
+      var b = S.bowl, n = b.cfg.SEG, R = b.cfg.R0, o = b.outer;
+      var a = Math.min(1, Math.max(0, S.remountT / 0.5)), anim = b.phase === "inside" && a < 1;
+      var flip = b.phase === "outside" || (anim && a < 0.5), squash = anim ? Math.max(0.04, Math.abs(Math.cos(Math.PI * a))) : 1;
+      var xc = Lp.left + len / 2;
+      function X(i) { var t = i / (n - 1), f = flip ? 1 - t : t; return xc + (Lp.left + f * len - xc) * squash; }
+      g.beginPath();
+      for (var i = 0; i < n; i++) { var y = cy - (o[i] / R) * rPx; if (i === 0) g.moveTo(X(i), y); else g.lineTo(X(i), y); }
+      for (var j = n - 1; j >= 0; j--) g.lineTo(X(j), cy + (o[j] / R) * rPx);
+      g.closePath();
+      var wg = g.createLinearGradient(0, cy - rPx, 0, cy + rPx);
+      wg.addColorStop(0, "#77512a"); wg.addColorStop(0.28, "#c08d4f");
+      wg.addColorStop(0.46, "#eec288"); wg.addColorStop(0.62, "#caa066");
+      wg.addColorStop(0.85, "#8a5c2c"); wg.addColorStop(1, "#5d3c1d");
+      g.fillStyle = wg; g.fill();
+      g.save(); g.clip();
+      var phase = ((S.spinAngle * 0.3) % (Math.PI * 2)) / (Math.PI * 2), spacing = rPx * 0.3, off = phase * spacing * 2;
+      for (var k = 0; k < 10; k++) {   // grain streaks scrolling round = the spin
+        var gy = cy - rPx - spacing + k * spacing + (off % spacing);
+        if (gy > cy + rPx) continue;
+        g.strokeStyle = k % 2 ? "rgba(105,62,26,0.20)" : "rgba(238,196,138,0.13)";
+        g.lineWidth = 1 + (k % 3) * 0.7;
+        g.beginPath(); g.moveTo(Lp.left - 4, gy); g.bezierCurveTo(xc - len * 0.2, gy + 2.5, xc + len * 0.2, gy - 2.5, Lp.right + 4, gy + 1); g.stroke();
+      }
+      g.restore();
+      g.strokeStyle = "rgba(40,24,10,0.55)"; g.lineWidth = 1.2; g.stroke();
+      // end grain on both ends
+      g.fillStyle = "#dcb57e";
+      var rimI = n - 1, footI = 0;
+      [rimI, footI].forEach(function (ei) { g.beginPath(); g.ellipse(X(ei), cy, Math.max(1, 5 * squash), (o[ei] / R) * rPx, 0, 0, Math.PI * 2); g.fill(); });
+      // what holds it: a faceplate on the rim, or the chuck's jaws round the foot
+      g.fillStyle = "#2c3234";
+      if (flip) {
+        var fx = X(rimI);
+        g.fillRect(fx - rPx * 0.16, cy - rPx * 0.92, rPx * 0.16, rPx * 1.84);
+        g.fillStyle = "#99a1a6";   // the tailstock's centre in the foot
+        var tx = X(footI);
+        g.beginPath(); g.moveTo(tx + rPx * 0.32, cy - rPx * 0.09); g.lineTo(tx - 1, cy); g.lineTo(tx + rPx * 0.32, cy + rPx * 0.09); g.closePath(); g.fill();
+      } else {
+        var cx = X(footI), jaw = (o[footI] / R) * rPx * 1.12;
+        g.fillRect(cx - rPx * 0.42, cy - jaw, rPx * 0.46, jaw * 2);
+        g.fillStyle = "#4a5357";
+        g.fillRect(cx - rPx * 0.06, cy - jaw * 1.04, rPx * 0.14, jaw * 0.5);
+        g.fillRect(cx - rPx * 0.06, cy + jaw * 0.54, rPx * 0.14, jaw * 0.5);
       }
     }
 
